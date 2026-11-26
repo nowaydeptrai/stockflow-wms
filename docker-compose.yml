@@ -11,5 +11,25 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
+  backend:
+    build: ./backend
+    container_name: stockflow-backend
+    depends_on:
+      - postgres
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/stockflow
+      SPRING_DATASOURCE_USERNAME: stockflow
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in the root .env file or shell}
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build: ./frontend
+    container_name: stockflow-frontend
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
 volumes:
   pgdata:
