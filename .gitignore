@@ -36,6 +36,7 @@ coverage/
 # DATABASE
 # ==========================================
 *.sql
+!backend/src/main/resources/db/migration/*.sql
 *.dump
 *.bak
 *.backup

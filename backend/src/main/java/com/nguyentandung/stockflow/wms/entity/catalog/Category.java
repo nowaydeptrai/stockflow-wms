@@ -1,0 +1,46 @@
+package com.nguyentandung.stockflow.wms.entity.catalog;
+
+import com.nguyentandung.stockflow.wms.entity.shared.SoftDeletableEntity;
+import com.nguyentandung.stockflow.wms.enums.catalog.MasterStatus;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Entity
+@Table(name = "categories")
+public class Category extends SoftDeletableEntity {
+
+    @Setter
+    @Column(name = "code", nullable = false, length = 60)
+    private String code;
+
+    @Setter
+    @Column(name = "name", nullable = false, length = 160)
+    private String name;
+
+    @Setter
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_id")
+    private Category parent;
+
+    @Setter
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 32)
+    private MasterStatus status = MasterStatus.ACTIVE;
+
+    protected Category() {
+    }
+
+    public Category(String code, String name) {
+        this.code = code;
+        this.name = name;
+    }
+}

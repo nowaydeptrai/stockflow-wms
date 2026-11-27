@@ -1,13 +1,13 @@
-package com.nguyentandung.stockflow;
+package com.nguyentandung.stockflow.wms;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-public class StockflowApplication {
+public class StockFlowApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(StockflowApplication.class, args);
+		SpringApplication.run(StockFlowApplication.class, args);
 	}
 
 }

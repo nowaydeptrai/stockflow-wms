@@ -1,0 +1,30 @@
+# Thiết kế cơ sở dữ liệu
+
+StockFlow dùng PostgreSQL 16 cho một công ty có nhiều kho. Persistence chia theo miền dưới các tầng `entity`, `repository` và `enums`. Flyway quản lý 34 bảng ứng dụng. Hibernate chạy `validate` sau Flyway với Open Session in View tắt. Bảng lịch sử Flyway thuộc hạ tầng.
+
+## Thứ tự migration
+
+- `V1__create_auth_tables.sql` — `users`, `roles`, `permissions`, `user_roles`, `role_permissions`, `refresh_tokens`.
+- `V2__create_catalog_tables.sql` — `categories`, `units`, `products`, `unit_conversions`, `product_barcodes`, `suppliers`, `customers`.
+- `V3__create_warehouse_tables.sql` — `warehouses`, `locations`.
+- `V4__create_inventory_core_tables.sql` — `batches`, `stock_balances`, `stock_movements`.
+- `V5__create_purchase_orders_tables.sql` — `purchase_orders`, `purchase_order_items`.
+- `V6__create_goods_receipts_tables.sql` — `goods_receipts`, `goods_receipt_items`.
+- `V7__create_sales_orders_tables.sql` — `sales_orders`, `sales_order_items`.
+- `V8__create_goods_issues_tables.sql` — `goods_issues`, `goods_issue_items`.
+- `V9__create_stock_transfers_tables.sql` — `stock_transfers`, `stock_transfer_items`.
+- `V10__create_stock_adjustments_tables.sql` — `stock_adjustments`, `stock_adjustment_items`.
+- `V11__create_system_tables.sql` — `document_sequences`, `audit_logs`, `attachments`.
+- `V12__create_stock_reservations_tables.sql` — `stock_reservations`.
+
+## Quy ước và index
+
+- Bảng và cột dùng `snake_case`. ID `BIGINT IDENTITY` và FK `BIGINT`. Khóa và index có tiền tố `pk_`, `fk_`, `uq_`, `ck_` và `ix_`. FK mặc định `NO ACTION`, giữ liên kết lịch sử khi xóa.
+- Timestamp sự kiện dùng `timestamptz`. Ngày lô và giao dự kiến dùng `date`. Số lượng và giá dùng `numeric(20,6)`, hệ số quy đổi dùng `numeric(24,12)`. CHECK loại trừ NaN.
+- Index duy nhất cũng phục vụ lookup theo mã, SKU, barcode, token hash và tọa độ tồn. Khóa ngoại được hỗ trợ theo cột dẫn đầu khi chưa có index phù hợp. Các access path riêng gồm lịch sử sản phẩm/kho/thời điểm, audit theo thực thể và reservation theo trạng thái/hết hạn.
+- Tồn theo warehouse/location/product/batch dùng [`UNIQUE NULLS NOT DISTINCT`](https://www.postgresql.org/docs/16/ddl-constraints.html), bảo toàn khóa duy nhất cho hàng không có lô. Các FK ghép bảo vệ quan hệ kho–vị trí và sản phẩm–lô.
+- Phiếu nhập và xuất có thể tham chiếu đơn tương ứng. Khi dòng phiếu gắn dòng đơn, FK ghép kiểm tra dòng đó thuộc đúng đơn, phiếu và sản phẩm. Dòng điều chuyển đối chiếu hai kho với đầu phiếu và từ chối hai vị trí giống nhau. Giữ chỗ đối chiếu sản phẩm của balance với sản phẩm trên dòng đơn bán.
+- Mã chứng từ duy nhất trong từng loại. Sổ kho và audit có trigger từ chối update, delete và truncate. Trigger chứng từ kiểm soát chuyển trạng thái và khóa dòng đã hoàn tất.
+- Bổ sung bằng migration mới khi schema thay đổi. Trước khi chạy trên database cũ, kiểm tra lịch sử Flyway và xung đột tên. Phần kiểm thử sử dụng database PostgreSQL độc lập do Testcontainers tạo.
+
+Xem [từ điển dữ liệu](DATA_DICTIONARY.md), [ánh xạ JPA](ENTITY_MAPPING.md), [ERD](ERD.md) và [quy tắc nghiệp vụ](BUSINESS_RULES.md).
