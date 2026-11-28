@@ -2,24 +2,29 @@
 
 StockFlow dùng Java 21, Spring Boot 4.0.10, Spring MVC, Spring Data JPA, Flyway và PostgreSQL. Lớp `StockFlowApplication` khởi động ứng dụng và quét component từ package gốc `com.nguyentandung.stockflow.wms`.
 
-## Ba tầng
+## Modular Monolith
 
-| Package | Trách nhiệm |
-| --- | --- |
-| `controller` | Nhận yêu cầu HTTP, kiểm tra request DTO, gọi service và trả response DTO. |
-| `service`, `service.impl` | Thực thi quy tắc nghiệp vụ và quản lý transaction. Dùng `service.impl` khi việc tách interface khỏi triển khai có lợi ích cụ thể. |
-| `repository` | Truy vấn và lưu dữ liệu qua Spring Data JPA. |
+Mỗi module sở hữu mô hình JPA trong `domain` và repository trong `infrastructure`. Khi thêm use case, đặt controller và DTO HTTP trong `api` và service trong `application` của module.
 
-Hướng phụ thuộc là `Controller → Service → Repository → PostgreSQL`. Service độc lập với HTTP. Repository tập trung vào lưu trữ và truy vấn.
+| Module | Trách nhiệm | Phụ thuộc trực tiếp vào module nghiệp vụ |
+| --- | --- | --- |
+| `auth` | Người dùng, vai trò, quyền, refresh token | — |
+| `catalog` | Sản phẩm, đơn vị, danh mục, mã vạch, nhà cung cấp, khách hàng | — |
+| `warehouse` | Kho và vị trí | — |
+| `inventory` | Lô, số dư, biến động, giữ chỗ | auth, catalog, sales, warehouse |
+| `purchasing` | Đơn mua | catalog |
+| `receiving` | Phiếu nhập | catalog, inventory, purchasing, warehouse |
+| `sales` | Đơn bán | catalog |
+| `issuing` | Phiếu xuất | catalog, inventory, sales, warehouse |
+| `transfer` | Điều chuyển | catalog, inventory, warehouse |
+| `adjustment` | Điều chỉnh tồn kho | catalog, inventory, warehouse |
+| `system` | Đánh số, audit, tệp đính kèm | auth |
 
-| Package hỗ trợ | Trách nhiệm |
-| --- | --- |
-| `entity` | Mô hình JPA và trạng thái lưu trữ. |
-| `dto.request`, `dto.response` | Dữ liệu đầu vào, đầu ra và kiểu phản hồi `ApiResponse<T>`. |
-| `mapper` | Chuyển đổi giữa entity và DTO. |
-| `exception` | Lỗi ứng dụng và xử lý lỗi HTTP tập trung qua `GlobalExceptionHandler`. |
-| `config`, `security` | Cấu hình ứng dụng và tích hợp xác thực, phân quyền khi có yêu cầu. |
-| `enums`, `util`, `constant` | Kiểu liệt kê, hàm tiện ích và hằng số có nhiều nơi sử dụng. |
+Controller gọi service. Service quản lý transaction và chỉ truy cập repository của module mình. Khi cần gọi nghiệp vụ liên module, dùng hợp đồng công khai trong tầng application và giữ hướng gọi không có chu trình. Các liên kết JPA hiện hữu được giữ nguyên.
+
+`shared.response` và `shared.exception` chứa thành phần HTTP dùng chung. `shared.persistence` chứa các lớp cơ sở và enum dùng chung. Liên kết audit từ `AuditableEntity` đến `auth.domain.User` tạo phụ thuộc hai chiều giữa hai package này ở lớp persistence vì `User` kế thừa lớp cơ sở dùng chung.
+
+ArchUnit hỗ trợ kiểm tra quy tắc phụ thuộc package. Spring Modulith có thể kiểm tra module nhưng cần mô tả các liên kết JPA được phép. Giai đoạn này giữ nguyên dependency Maven và dùng kiểm thử tích hợp hiện có cho Spring và JPA cùng rà soát import.
 
 ## Vòng đời yêu cầu
 
@@ -35,12 +40,12 @@ Spring Boot đọc `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` và `SP
 
 ## Phát triển nghiệp vụ WMS
 
-- Triển khai từng use case qua controller, service và repository trong các package theo tầng. Dùng constructor injection và đặt validation nghiệp vụ trong service.
+- Triển khai từng use case qua controller, service và repository trong module sở hữu. Dùng constructor injection và đặt validation nghiệp vụ trong service.
 - Thiết kế DTO theo hợp đồng API. Chuyển entity sang DTO trong transaction khi cần truy cập quan hệ lazy. Dùng projection, entity graph hoặc fetch join theo từng truy vấn để xử lý N+1.
 - Flyway quản lý schema dưới `src/main/resources/db/migration`. Hibernate dùng `ddl-auto: validate` sau khi Flyway chạy. Xem [thiết kế cơ sở dữ liệu](DATABASE_DESIGN.md) để biết quy ước và thứ tự migration.
 - Kiểm thử service bằng unit test, hợp đồng HTTP bằng MVC slice và truy vấn JPA bằng PostgreSQL. Xem [quy ước viết mã](CODING_CONVENTIONS.md).
 
-Các package chưa có triển khai nghiệp vụ dùng `package-info.java` để ghi trách nhiệm. Entity, repository và enum được tổ chức theo miền dưới các tầng hiện có. MapStruct và OpenAPI thuộc phạm vi triển khai API sau này. Xem [cây thư mục](PROJECT_STRUCTURE.md) để tìm mã hiện có.
+Chỉ tạo package khi có mã triển khai. Xem [cây thư mục](PROJECT_STRUCTURE.md) để tìm mã hiện có.
 
 ## Build và kiểm thử
 

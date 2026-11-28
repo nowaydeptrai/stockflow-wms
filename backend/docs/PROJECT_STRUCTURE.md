@@ -22,7 +22,8 @@ backend/
 │   ├── DATA_DICTIONARY.md
 │   ├── ENTITY_MAPPING.md
 │   ├── ERD.md
-│   └── PROJECT_STRUCTURE.md
+│   ├── PROJECT_STRUCTURE.md
+│   └── TASK3_IMPLEMENTATION_REPORT.md
 ├── mvnw
 ├── mvnw.cmd
 ├── pom.xml
@@ -34,27 +35,21 @@ backend/
     │   │           └── stockflow/
     │   │               └── wms/
     │   │                   ├── StockFlowApplication.java
-    │   │                   ├── config/
-    │   │                   │   └── package-info.java
-    │   │                   ├── constant/
-    │   │                   │   └── package-info.java
-    │   │                   ├── controller/
-    │   │                   │   └── package-info.java
-    │   │                   ├── dto/
-    │   │                   │   ├── request/
-    │   │                   │   │   └── package-info.java
-    │   │                   │   └── response/
-    │   │                   │       └── ApiResponse.java
-    │   │                   ├── entity/
-    │   │                   │   ├── adjustment/
-    │   │                   │   │   ├── StockAdjustment.java
-    │   │                   │   │   └── StockAdjustmentItem.java
-    │   │                   │   ├── auth/
+    │   │                   ├── adjustment/
+    │   │                   │   └── domain/
+    │   │                   │       ├── StockAdjustment.java
+    │   │                   │       └── StockAdjustmentItem.java
+    │   │                   ├── auth/
+    │   │                   │   ├── domain/
+    │   │                   │   │   ├── AccountStatus.java
     │   │                   │   │   ├── Permission.java
     │   │                   │   │   ├── RefreshToken.java
     │   │                   │   │   ├── Role.java
     │   │                   │   │   └── User.java
-    │   │                   │   ├── catalog/
+    │   │                   │   └── infrastructure/
+    │   │                   │       └── RefreshTokenRepository.java
+    │   │                   ├── catalog/
+    │   │                   │   ├── domain/
     │   │                   │   │   ├── Category.java
     │   │                   │   │   ├── Customer.java
     │   │                   │   │   ├── Product.java
@@ -62,87 +57,76 @@ backend/
     │   │                   │   │   ├── Supplier.java
     │   │                   │   │   ├── Unit.java
     │   │                   │   │   └── UnitConversion.java
-    │   │                   │   ├── inventory/
+    │   │                   │   └── infrastructure/
+    │   │                   │       ├── ProductBarcodeRepository.java
+    │   │                   │       └── ProductRepository.java
+    │   │                   ├── inventory/
+    │   │                   │   ├── domain/
     │   │                   │   │   ├── Batch.java
+    │   │                   │   │   ├── MovementType.java
+    │   │                   │   │   ├── ReservationStatus.java
     │   │                   │   │   ├── StockBalance.java
     │   │                   │   │   ├── StockMovement.java
     │   │                   │   │   └── StockReservation.java
-    │   │                   │   ├── issuing/
-    │   │                   │   │   ├── GoodsIssue.java
-    │   │                   │   │   └── GoodsIssueItem.java
-    │   │                   │   ├── package-info.java
-    │   │                   │   ├── purchasing/
+    │   │                   │   └── infrastructure/
+    │   │                   │       ├── BatchRepository.java
+    │   │                   │       ├── StockBalanceRepository.java
+    │   │                   │       ├── StockMovementRepository.java
+    │   │                   │       └── StockReservationRepository.java
+    │   │                   ├── issuing/
+    │   │                   │   └── domain/
+    │   │                   │       ├── GoodsIssue.java
+    │   │                   │       └── GoodsIssueItem.java
+    │   │                   ├── purchasing/
+    │   │                   │   ├── domain/
     │   │                   │   │   ├── PurchaseOrder.java
     │   │                   │   │   └── PurchaseOrderItem.java
-    │   │                   │   ├── receiving/
-    │   │                   │   │   ├── GoodsReceipt.java
-    │   │                   │   │   └── GoodsReceiptItem.java
-    │   │                   │   ├── sales/
+    │   │                   │   └── infrastructure/
+    │   │                   │       └── PurchaseOrderRepository.java
+    │   │                   ├── receiving/
+    │   │                   │   └── domain/
+    │   │                   │       ├── GoodsReceipt.java
+    │   │                   │       └── GoodsReceiptItem.java
+    │   │                   ├── sales/
+    │   │                   │   ├── domain/
     │   │                   │   │   ├── SalesOrder.java
     │   │                   │   │   └── SalesOrderItem.java
-    │   │                   │   ├── shared/
+    │   │                   │   └── infrastructure/
+    │   │                   │       └── SalesOrderRepository.java
+    │   │                   ├── shared/
+    │   │                   │   ├── exception/
+    │   │                   │   │   ├── BusinessException.java
+    │   │                   │   │   ├── GlobalExceptionHandler.java
+    │   │                   │   │   └── ResourceNotFoundException.java
+    │   │                   │   ├── persistence/
     │   │                   │   │   ├── AuditableEntity.java
     │   │                   │   │   ├── BaseEntity.java
     │   │                   │   │   ├── BusinessDocument.java
     │   │                   │   │   ├── CreatedEntity.java
+    │   │                   │   │   ├── DocumentStatus.java
+    │   │                   │   │   ├── DocumentType.java
+    │   │                   │   │   ├── MasterStatus.java
     │   │                   │   │   └── SoftDeletableEntity.java
-    │   │                   │   ├── system/
+    │   │                   │   └── response/
+    │   │                   │       └── ApiResponse.java
+    │   │                   ├── system/
+    │   │                   │   ├── domain/
     │   │                   │   │   ├── Attachment.java
     │   │                   │   │   ├── AuditLog.java
     │   │                   │   │   └── DocumentSequence.java
-    │   │                   │   ├── transfer/
-    │   │                   │   │   ├── StockTransfer.java
-    │   │                   │   │   └── StockTransferItem.java
-    │   │                   │   └── warehouse/
-    │   │                   │       ├── Location.java
-    │   │                   │       └── Warehouse.java
-    │   │                   ├── enums/
-    │   │                   │   ├── auth/
-    │   │                   │   │   └── AccountStatus.java
-    │   │                   │   ├── catalog/
-    │   │                   │   │   └── MasterStatus.java
-    │   │                   │   ├── document/
-    │   │                   │   │   ├── DocumentStatus.java
-    │   │                   │   │   └── DocumentType.java
-    │   │                   │   ├── inventory/
-    │   │                   │   │   ├── MovementType.java
-    │   │                   │   │   └── ReservationStatus.java
-    │   │                   │   └── package-info.java
-    │   │                   ├── exception/
-    │   │                   │   ├── BusinessException.java
-    │   │                   │   ├── GlobalExceptionHandler.java
-    │   │                   │   └── ResourceNotFoundException.java
-    │   │                   ├── mapper/
-    │   │                   │   └── package-info.java
-    │   │                   ├── repository/
-    │   │                   │   ├── auth/
-    │   │                   │   │   └── RefreshTokenRepository.java
-    │   │                   │   ├── catalog/
-    │   │                   │   │   ├── ProductBarcodeRepository.java
-    │   │                   │   │   └── ProductRepository.java
-    │   │                   │   ├── inventory/
-    │   │                   │   │   ├── BatchRepository.java
-    │   │                   │   │   ├── StockBalanceRepository.java
-    │   │                   │   │   ├── StockMovementRepository.java
-    │   │                   │   │   └── StockReservationRepository.java
-    │   │                   │   ├── package-info.java
-    │   │                   │   ├── purchasing/
-    │   │                   │   │   └── PurchaseOrderRepository.java
-    │   │                   │   ├── sales/
-    │   │                   │   │   └── SalesOrderRepository.java
-    │   │                   │   ├── system/
-    │   │                   │   │   └── AuditLogRepository.java
-    │   │                   │   └── warehouse/
-    │   │                   │       ├── LocationRepository.java
-    │   │                   │       └── WarehouseRepository.java
-    │   │                   ├── security/
-    │   │                   │   └── package-info.java
-    │   │                   ├── service/
-    │   │                   │   ├── impl/
-    │   │                   │   │   └── package-info.java
-    │   │                   │   └── package-info.java
-    │   │                   └── util/
-    │   │                       └── package-info.java
+    │   │                   │   └── infrastructure/
+    │   │                   │       └── AuditLogRepository.java
+    │   │                   ├── transfer/
+    │   │                   │   └── domain/
+    │   │                   │       ├── StockTransfer.java
+    │   │                   │       └── StockTransferItem.java
+    │   │                   └── warehouse/
+    │   │                       ├── domain/
+    │   │                       │   ├── Location.java
+    │   │                       │   └── Warehouse.java
+    │   │                       └── infrastructure/
+    │   │                           ├── LocationRepository.java
+    │   │                           └── WarehouseRepository.java
     │   └── resources/
     │       ├── application-dev.yml
     │       ├── application-prod.yml
@@ -173,4 +157,4 @@ backend/
                             └── TestcontainersConfiguration.java
 ```
 
-Các package `entity`, `repository` và `enums` dùng package con theo miền. Xem [kiến trúc](ARCHITECTURE.md) để biết hướng phụ thuộc và [thiết kế database](DATABASE_DESIGN.md) để biết thứ tự migration.
+Các module sở hữu package `domain` và `infrastructure` theo nhu cầu. Xem [kiến trúc](ARCHITECTURE.md) để biết hướng phụ thuộc.

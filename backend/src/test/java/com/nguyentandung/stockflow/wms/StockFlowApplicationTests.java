@@ -2,7 +2,7 @@ package com.nguyentandung.stockflow.wms;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.nguyentandung.stockflow.wms.exception.GlobalExceptionHandler;
+import com.nguyentandung.stockflow.wms.shared.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
