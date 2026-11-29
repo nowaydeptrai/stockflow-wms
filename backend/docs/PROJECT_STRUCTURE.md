@@ -15,14 +15,23 @@ backend/
 ├── README.md
 ├── docs/
 │   ├── API_STANDARDS.md
+│   ├── API_AUTHENTICATION.md
+│   ├── API_ROLE_MANAGEMENT.md
+│   ├── API_USER_MANAGEMENT.md
 │   ├── ARCHITECTURE.md
+│   ├── AUTHENTICATION_FLOW.md
+│   ├── AUTHORIZATION_MATRIX.md
 │   ├── BUSINESS_RULES.md
 │   ├── CODING_CONVENTIONS.md
 │   ├── DATABASE_DESIGN.md
 │   ├── DATA_DICTIONARY.md
+│   ├── DEVELOPMENT_SETUP.md
 │   ├── ENTITY_MAPPING.md
 │   ├── ERD.md
 │   ├── PROJECT_STRUCTURE.md
+│   ├── SECURITY_ARCHITECTURE.md
+│   ├── SECURITY_AUDIT_REPORT.md
+│   ├── TASK3_FINAL_ACCEPTANCE_REPORT.md
 │   └── TASK3_IMPLEMENTATION_REPORT.md
 ├── mvnw
 ├── mvnw.cmd
@@ -40,14 +49,51 @@ backend/
     │   │                   │       ├── StockAdjustment.java
     │   │                   │       └── StockAdjustmentItem.java
     │   │                   ├── auth/
+    │   │                   │   ├── api/
+    │   │                   │   │   ├── AuthenticationController.java
+    │   │                   │   │   ├── RoleAdministrationController.java
+    │   │                   │   │   └── UserAdministrationController.java
+    │   │                   │   ├── application/
+    │   │                   │   │   ├── AccountProtectionProperties.java
+    │   │                   │   │   ├── AdminBootstrap.java
+    │   │                   │   │   ├── AdminModels.java
+    │   │                   │   │   ├── AdministrationPolicy.java
+    │   │                   │   │   ├── AuthenticationRateLimiter.java
+    │   │                   │   │   ├── AuthenticationRejected.java
+    │   │                   │   │   ├── AuthenticationService.java
+    │   │                   │   │   ├── AuthorizationGrants.java
+    │   │                   │   │   ├── CurrentUserResponse.java
+    │   │                   │   │   ├── DatabaseUserDetailsService.java
+    │   │                   │   │   ├── DevelopmentAccountProvisioner.java
+    │   │                   │   │   ├── LoginResponse.java
+    │   │                   │   │   ├── PermissionResolver.java
+    │   │                   │   │   ├── RefreshTokenService.java
+    │   │                   │   │   ├── RoleAdministrationService.java
+    │   │                   │   │   ├── SessionPrincipal.java
+    │   │                   │   │   ├── UserAdministrationService.java
+    │   │                   │   │   ├── WarehouseAccessService.java
+    │   │                   │   │   ├── WarehouseAssignmentService.java
+    │   │                   │   │   └── WarehouseScope.java
     │   │                   │   ├── domain/
     │   │                   │   │   ├── AccountStatus.java
     │   │                   │   │   ├── Permission.java
     │   │                   │   │   ├── RefreshToken.java
     │   │                   │   │   ├── Role.java
-    │   │                   │   │   └── User.java
+    │   │                   │   │   ├── User.java
+    │   │                   │   │   ├── UserWarehouseAccess.java
+    │   │                   │   │   └── UserWarehouseAccessId.java
     │   │                   │   └── infrastructure/
-    │   │                   │       └── RefreshTokenRepository.java
+    │   │                   │       ├── AdminRepository.java
+    │   │                   │       ├── RefreshTokenRepository.java
+    │   │                   │       ├── UserRepository.java
+    │   │                   │       ├── UserWarehouseAccessRepository.java
+    │   │                   │       └── security/
+    │   │                   │           ├── AccessTokenIssuer.java
+    │   │                   │           ├── CheckedBCryptPasswordEncoder.java
+    │   │                   │           ├── JwtConfiguration.java
+    │   │                   │           ├── SecurityConfiguration.java
+    │   │                   │           ├── SecurityProperties.java
+    │   │                   │           └── SessionJwtAuthenticationConverter.java
     │   │                   ├── catalog/
     │   │                   │   ├── domain/
     │   │                   │   │   ├── Category.java
@@ -110,6 +156,8 @@ backend/
     │   │                   │   └── response/
     │   │                   │       └── ApiResponse.java
     │   │                   ├── system/
+    │   │                   │   ├── application/
+    │   │                   │   │   └── SecurityAudit.java
     │   │                   │   ├── domain/
     │   │                   │   │   ├── Attachment.java
     │   │                   │   │   ├── AuditLog.java
@@ -136,6 +184,10 @@ backend/
     │               ├── V10__create_stock_adjustments_tables.sql
     │               ├── V11__create_system_tables.sql
     │               ├── V12__create_stock_reservations_tables.sql
+    │               ├── V13__add_authentication_session_state.sql
+    │               ├── V14__create_user_warehouse_access.sql
+    │               ├── V15__seed_system_roles_and_permissions.sql
+    │               ├── V16__seed_account_security_permissions.sql
     │               ├── V1__create_auth_tables.sql
     │               ├── V2__create_catalog_tables.sql
     │               ├── V3__create_warehouse_tables.sql
@@ -151,10 +203,16 @@ backend/
                 └── nguyentandung/
                     └── stockflow/
                         └── wms/
+                            ├── AdministrationIntegrationTests.java
+                            ├── AuthenticationIntegrationTests.java
+                            ├── AuthorizationIntegrationTests.java
                             ├── PersistenceIntegrationTests.java
+                            ├── SecurityIntegrationTests.java
                             ├── StockFlowApplicationTests.java
                             ├── TestStockFlowApplication.java
-                            └── TestcontainersConfiguration.java
+                            ├── TestcontainersConfiguration.java
+                            ├── WarehouseScopeTests.java
+                            └── auth/application/AdminBootstrapTests.java
 ```
 
 Các module sở hữu package `domain` và `infrastructure` theo nhu cầu. Xem [kiến trúc](ARCHITECTURE.md) để biết hướng phụ thuộc.

@@ -8,7 +8,7 @@ Mỗi module sở hữu mô hình JPA trong `domain` và repository trong `infra
 
 | Module | Trách nhiệm | Phụ thuộc trực tiếp vào module nghiệp vụ |
 | --- | --- | --- |
-| `auth` | Người dùng, vai trò, quyền, refresh token | — |
+| `auth` | Người dùng, vai trò, quyền, refresh token, phân công kho | system qua hợp đồng audit |
 | `catalog` | Sản phẩm, đơn vị, danh mục, mã vạch, nhà cung cấp, khách hàng | — |
 | `warehouse` | Kho và vị trí | — |
 | `inventory` | Lô, số dư, biến động, giữ chỗ | auth, catalog, sales, warehouse |
@@ -23,6 +23,8 @@ Mỗi module sở hữu mô hình JPA trong `domain` và repository trong `infra
 Controller gọi service. Service quản lý transaction và chỉ truy cập repository của module mình. Khi cần gọi nghiệp vụ liên module, dùng hợp đồng công khai trong tầng application và giữ hướng gọi không có chu trình. Các liên kết JPA hiện hữu được giữ nguyên.
 
 `shared.response` và `shared.exception` chứa thành phần HTTP dùng chung. `shared.persistence` chứa các lớp cơ sở và enum dùng chung. Liên kết audit từ `AuditableEntity` đến `auth.domain.User` tạo phụ thuộc hai chiều giữa hai package này ở lớp persistence vì `User` kế thừa lớp cơ sở dùng chung.
+
+Auth đọc trạng thái kho bằng truy vấn PostgreSQL phục vụ quyết định phạm vi. Auth không gọi repository nội bộ của module warehouse. Module system tham chiếu thực thể người dùng để lưu FK audit và không gọi dịch vụ auth.
 
 ArchUnit hỗ trợ kiểm tra quy tắc phụ thuộc package. Spring Modulith có thể kiểm tra module nhưng cần mô tả các liên kết JPA được phép. Giai đoạn này giữ nguyên dependency Maven và dùng kiểm thử tích hợp hiện có cho Spring và JPA cùng rà soát import.
 

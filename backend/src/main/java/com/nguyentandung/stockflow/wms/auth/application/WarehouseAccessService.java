@@ -1,0 +1,53 @@
+package com.nguyentandung.stockflow.wms.auth.application;
+
+import java.util.Collection;
+import java.util.HashSet;
+
+import com.nguyentandung.stockflow.wms.auth.infrastructure.UserWarehouseAccessRepository;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+
+@Service
+public class WarehouseAccessService {
+    private final UserWarehouseAccessRepository assignments;
+
+    WarehouseAccessService(UserWarehouseAccessRepository assignments) {
+        this.assignments = assignments;
+    }
+
+    public WarehouseScope currentScope() {
+        var principal = currentPrincipal();
+        return resolve(principal.userId(), principal.grants());
+    }
+
+    public boolean canAccess(long warehouseId) {
+        return currentScope().warehouseIds().contains(warehouseId);
+    }
+
+    public void requireAccess(long warehouseId) {
+        if (!canAccess(warehouseId)) {
+            throw new AccessDeniedException("Warehouse access denied");
+        }
+    }
+
+    public void requireAll(Collection<Long> warehouseIds) {
+        if (warehouseIds.isEmpty() || !new HashSet<>(currentScope().warehouseIds()).containsAll(warehouseIds)) {
+            throw new AccessDeniedException("Warehouse access denied");
+        }
+    }
+
+    WarehouseScope resolve(long userId, AuthorizationGrants grants) {
+        boolean global = grants.hasGlobalWarehouseAccess();
+        return new WarehouseScope(global, assignments.findActiveWarehouseIds(userId, global));
+    }
+
+    static SessionPrincipal currentPrincipal() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof SessionPrincipal principal)) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        return principal;
+    }
+}

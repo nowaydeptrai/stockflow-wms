@@ -1,6 +1,8 @@
 # Ánh xạ JPA
 
-Package gốc `com.nguyentandung.stockflow.wms`. Entity nằm trong `<module>.domain`. Các lớp cơ sở nằm trong `shared.persistence`. Khóa vật lý là `BIGINT IDENTITY` trừ hai bảng nối dùng khóa ghép. Liên kết điều hướng từ con sang cha tải lazy, không cascade xóa. Khóa ngoại ghép cho các cặp định danh được Flyway kiểm soát. Cột tính `has_batch` và `requires_batch` do PostgreSQL quản lý.
+Trong Phase 3.2, `User` ánh xạ `failed_login_attempts`, `locked_until` và `security_version`. Trigger PostgreSQL quản lý `security_version`. `RefreshToken` ánh xạ `family_id` bất biến và `rotated_at`, dùng cột `revoked_at` để xác định token có còn hiệu lực hay không.
+
+Package gốc `com.nguyentandung.stockflow.wms`. Entity nằm trong `<module>.domain`. Các lớp cơ sở nằm trong `shared.persistence`. Khóa vật lý là `BIGINT IDENTITY` trừ các bảng nối có khóa ghép. Liên kết điều hướng từ con sang cha tải lazy, không cascade xóa. Khóa ngoại ghép cho các cặp định danh được Flyway kiểm soát. Cột tính `has_batch` và `requires_batch` do PostgreSQL quản lý. `UserWarehouseAccess` dùng ID vô hướng cho người dùng, kho và người cấp quyền. PostgreSQL xác thực các FK.
 
 | Bảng | Ánh xạ | Lớp cơ sở |
 | --- | --- | --- |
@@ -10,6 +12,7 @@ Package gốc `com.nguyentandung.stockflow.wms`. Entity nằm trong `<module>.do
 | `user_roles` | `User.roles` | Khóa ghép |
 | `role_permissions` | `Role.permissions` | Khóa ghép |
 | `refresh_tokens` | `auth.domain.RefreshToken` | CreatedEntity |
+| `user_warehouse_access` | `auth.domain.UserWarehouseAccess` | `@EmbeddedId` |
 | `categories` | `catalog.domain.Category` | SoftDeletableEntity |
 | `units` | `catalog.domain.Unit` | SoftDeletableEntity |
 | `products` | `catalog.domain.Product` | SoftDeletableEntity |

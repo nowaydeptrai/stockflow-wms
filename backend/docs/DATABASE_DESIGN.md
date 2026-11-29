@@ -1,6 +1,6 @@
 # Thiết kế cơ sở dữ liệu
 
-StockFlow dùng PostgreSQL 16 cho một công ty có nhiều kho. Persistence chia theo miền dưới các tầng `entity`, `repository` và `enums`. Flyway quản lý 34 bảng ứng dụng. Hibernate chạy `validate` sau Flyway với Open Session in View tắt. Bảng lịch sử Flyway thuộc hạ tầng.
+StockFlow dùng PostgreSQL 16 cho một công ty có nhiều kho. Persistence chia theo module nghiệp vụ. Flyway quản lý 35 bảng ứng dụng. Hibernate chạy `validate` sau Flyway với Open Session in View tắt. Bảng lịch sử Flyway thuộc hạ tầng.
 
 ## Thứ tự migration
 
@@ -16,6 +16,10 @@ StockFlow dùng PostgreSQL 16 cho một công ty có nhiều kho. Persistence ch
 - `V10__create_stock_adjustments_tables.sql` — `stock_adjustments`, `stock_adjustment_items`.
 - `V11__create_system_tables.sql` — `document_sequences`, `audit_logs`, `attachments`.
 - `V12__create_stock_reservations_tables.sql` — `stock_reservations`.
+- `V13__add_authentication_session_state.sql` — thêm bộ đếm đăng nhập sai, thời hạn khóa và phiên bản bảo mật vào `users`. Thêm mã họ phiên và thời điểm xoay vòng vào `refresh_tokens`. Giữ các dòng refresh cũ dưới dạng lịch sử đã thu hồi.
+- `V14__create_user_warehouse_access.sql` — tạo phân công người dùng theo kho, với khóa ghép và FK giữ liên kết đến người cấp quyền.
+- `V15__seed_system_roles_and_permissions.sql` — thêm mã quyền còn thiếu và cấp quyền mặc định cho vai trò hệ thống mới. Giữ nguyên quyền của vai trò có sẵn.
+- `V16__seed_account_security_permissions.sql` — thêm quyền đặt lại mật khẩu và mở khóa cho ADMIN. Không thay đổi số bảng.
 
 ## Quy ước và index
 
@@ -25,6 +29,7 @@ StockFlow dùng PostgreSQL 16 cho một công ty có nhiều kho. Persistence ch
 - Tồn theo warehouse/location/product/batch dùng [`UNIQUE NULLS NOT DISTINCT`](https://www.postgresql.org/docs/16/ddl-constraints.html), bảo toàn khóa duy nhất cho hàng không có lô. Các FK ghép bảo vệ quan hệ kho–vị trí và sản phẩm–lô.
 - Phiếu nhập và xuất có thể tham chiếu đơn tương ứng. Khi dòng phiếu gắn dòng đơn, FK ghép kiểm tra dòng đó thuộc đúng đơn, phiếu và sản phẩm. Dòng điều chuyển đối chiếu hai kho với đầu phiếu và từ chối hai vị trí giống nhau. Giữ chỗ đối chiếu sản phẩm của balance với sản phẩm trên dòng đơn bán.
 - Mã chứng từ duy nhất trong từng loại. Sổ kho và audit có trigger từ chối update, delete và truncate. Trigger chứng từ kiểm soát chuyển trạng thái và khóa dòng đã hoàn tất.
+- Index một phần bảo đảm mỗi họ refresh chỉ có một token chưa bị thu hồi. Trigger người dùng tăng phiên bản bảo mật và thu hồi các phiên khi trạng thái, mật khẩu băm hoặc thời điểm xóa mềm thay đổi.
 - Bổ sung bằng migration mới khi schema thay đổi. Trước khi chạy trên database cũ, kiểm tra lịch sử Flyway và xung đột tên. Phần kiểm thử sử dụng database PostgreSQL độc lập do Testcontainers tạo.
 
 Xem [từ điển dữ liệu](DATA_DICTIONARY.md), [ánh xạ JPA](ENTITY_MAPPING.md), [ERD](ERD.md) và [quy tắc nghiệp vụ](BUSINESS_RULES.md).

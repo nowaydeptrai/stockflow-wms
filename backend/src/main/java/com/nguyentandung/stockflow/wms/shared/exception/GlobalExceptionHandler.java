@@ -1,6 +1,5 @@
 package com.nguyentandung.stockflow.wms.shared.exception;
 
-import com.nguyentandung.stockflow.wms.StockFlowApplication;
 import com.nguyentandung.stockflow.wms.shared.response.ApiResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -11,7 +10,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-@RestControllerAdvice(basePackageClasses = StockFlowApplication.class)
+@RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ResourceNotFoundException.class)

@@ -16,6 +16,9 @@ deleted_at timestamptz,
 username varchar(80) NOT NULL,
 password_hash varchar(255) NOT NULL,
 status varchar(32) NOT NULL DEFAULT 'ACTIVE',
+failed_login_attempts integer NOT NULL DEFAULT 0 CHECK (failed_login_attempts >= 0),
+locked_until timestamptz,
+security_version bigint NOT NULL DEFAULT 0 CHECK (security_version >= 0),
 CONSTRAINT pk_users PRIMARY KEY (id),
 CONSTRAINT uq_users_1 UNIQUE (username),
 CONSTRAINT fk_users_created_by FOREIGN KEY (created_by) REFERENCES users (id),
@@ -96,13 +99,30 @@ user_id bigint NOT NULL,
 token_hash varchar(128) NOT NULL,
 expires_at timestamptz NOT NULL,
 revoked_at timestamptz,
+family_id uuid NOT NULL,
+rotated_at timestamptz,
 CONSTRAINT pk_refresh_tokens PRIMARY KEY (id),
 CONSTRAINT uq_refresh_tokens_1 UNIQUE (token_hash),
 CONSTRAINT ck_refresh_tokens_1 CHECK (expires_at > created_at AND (revoked_at IS NULL OR revoked_at >= created_at)),
-CONSTRAINT fk_refresh_tokens_user_id FOREIGN KEY (user_id) REFERENCES users (id)
+CONSTRAINT fk_refresh_tokens_user_id FOREIGN KEY (user_id) REFERENCES users (id),
+CONSTRAINT ck_refresh_tokens_rotation CHECK (rotated_at IS NULL OR (revoked_at IS NOT NULL AND rotated_at = revoked_at))
 ```
 
-Index bổ sung trên `(user_id)`.
+Index bổ sung trên `(user_id)` và `(user_id, family_id)`. Index duy nhất có điều kiện trên `(family_id)` áp dụng khi `revoked_at IS NULL`.
+
+## user_warehouse_access
+
+Phân công truy cập kho. Cấp và thu hồi qua dịch vụ nội bộ có audit chỉ thêm.
+
+```sql
+user_id bigint NOT NULL REFERENCES users (id),
+warehouse_id bigint NOT NULL REFERENCES warehouses (id),
+assigned_by bigint NOT NULL REFERENCES users (id),
+assigned_at timestamptz NOT NULL DEFAULT now(),
+CONSTRAINT pk_user_warehouse_access PRIMARY KEY (user_id, warehouse_id)
+```
+
+Các FK dùng `NO ACTION`. Index phụ trên `(warehouse_id)` và `(assigned_by)`.
 
 ## categories
 

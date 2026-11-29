@@ -1,0 +1,85 @@
+# Authorization matrix
+
+Role assignment grants the permissions listed below. Roles combine by union and warehouse scope is checked separately. A blank cell means the role has no default grant. V15 inserts missing permission codes and gives defaults to newly created system roles. Existing role definitions and grants are preserved.
+
+| Role | Responsibility |
+| --- | --- |
+| `ADMIN` | System administration and functional permissions, with explicit global warehouse access |
+| `WAREHOUSE_MANAGER` | Assigned warehouse operations, warehouse resources and operational approvals |
+| `STOREKEEPER` | Assigned warehouse receiving, issuing, transfers and stock operations |
+| `WAREHOUSE_STAFF` | Read warehouse data and prepare permitted draft operations in assigned warehouses |
+| `ACCOUNTANT` | Read authorized warehouse valuation and financial reporting data |
+| `VIEWER` | Read authorized catalog, warehouse and inventory data |
+
+| Permission | ADMIN | WAREHOUSE_MANAGER | STOREKEEPER | WAREHOUSE_STAFF | ACCOUNTANT | VIEWER |
+| --- | --- | --- | --- | --- | --- | --- |
+| `USER_READ` | ✓ |  |  |  |  |  |
+| `USER_CREATE` | ✓ |  |  |  |  |  |
+| `USER_UPDATE` | ✓ |  |  |  |  |  |
+| `USER_STATUS_MANAGE` | ✓ |  |  |  |  |  |
+| `USER_PASSWORD_RESET` | ✓ |  |  |  |  |  |
+| `USER_UNLOCK` | ✓ |  |  |  |  |  |
+| `USER_ROLE_ASSIGN` | ✓ |  |  |  |  |  |
+| `ROLE_READ` | ✓ |  |  |  |  |  |
+| `ROLE_MANAGE` | ✓ |  |  |  |  |  |
+| `PERMISSION_READ` | ✓ |  |  |  |  |  |
+| `WAREHOUSE_ACCESS_MANAGE` | ✓ |  |  |  |  |  |
+| `CATEGORY_READ` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `CATEGORY_MANAGE` | ✓ |  |  |  |  |  |
+| `UNIT_READ` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `UNIT_MANAGE` | ✓ |  |  |  |  |  |
+| `PRODUCT_READ` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PRODUCT_CREATE` | ✓ |  |  |  |  |  |
+| `PRODUCT_UPDATE` | ✓ |  |  |  |  |  |
+| `PRODUCT_DELETE` | ✓ |  |  |  |  |  |
+| `SUPPLIER_READ` | ✓ | ✓ |  |  | ✓ |  |
+| `SUPPLIER_MANAGE` | ✓ |  |  |  |  |  |
+| `CUSTOMER_READ` | ✓ | ✓ |  |  | ✓ |  |
+| `CUSTOMER_MANAGE` | ✓ |  |  |  |  |  |
+| `WAREHOUSE_READ` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `WAREHOUSE_MANAGE` | ✓ | ✓ |  |  |  |  |
+| `LOCATION_READ` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `LOCATION_MANAGE` | ✓ | ✓ |  |  |  |  |
+| `BATCH_READ` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `BATCH_MANAGE` | ✓ | ✓ |  |  |  |  |
+| `WAREHOUSE_ACCESS_GLOBAL` | ✓ |  |  |  |  |  |
+| `INVENTORY_READ` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `INVENTORY_ADJUST` | ✓ | ✓ |  |  |  |  |
+| `INVENTORY_RESERVE` | ✓ | ✓ | ✓ |  |  |  |
+| `INVENTORY_COST_READ` | ✓ |  |  |  | ✓ |  |
+| `PURCHASE_ORDER_READ` | ✓ | ✓ | ✓ |  | ✓ |  |
+| `PURCHASE_ORDER_CREATE` | ✓ |  |  |  |  |  |
+| `PURCHASE_ORDER_UPDATE` | ✓ |  |  |  |  |  |
+| `PURCHASE_ORDER_APPROVE` | ✓ |  |  |  |  |  |
+| `PURCHASE_ORDER_CANCEL` | ✓ |  |  |  |  |  |
+| `GOODS_RECEIPT_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `GOODS_RECEIPT_CREATE` | ✓ | ✓ | ✓ | ✓ |  |  |
+| `GOODS_RECEIPT_UPDATE` | ✓ | ✓ | ✓ | ✓ |  |  |
+| `GOODS_RECEIPT_APPROVE` | ✓ | ✓ |  |  |  |  |
+| `GOODS_RECEIPT_COMPLETE` | ✓ | ✓ | ✓ |  |  |  |
+| `SALES_ORDER_READ` | ✓ | ✓ | ✓ |  | ✓ |  |
+| `SALES_ORDER_CREATE` | ✓ |  |  |  |  |  |
+| `SALES_ORDER_UPDATE` | ✓ |  |  |  |  |  |
+| `SALES_ORDER_APPROVE` | ✓ |  |  |  |  |  |
+| `SALES_ORDER_CANCEL` | ✓ |  |  |  |  |  |
+| `GOODS_ISSUE_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `GOODS_ISSUE_CREATE` | ✓ | ✓ | ✓ | ✓ |  |  |
+| `GOODS_ISSUE_UPDATE` | ✓ | ✓ | ✓ | ✓ |  |  |
+| `GOODS_ISSUE_APPROVE` | ✓ | ✓ |  |  |  |  |
+| `GOODS_ISSUE_COMPLETE` | ✓ | ✓ | ✓ |  |  |  |
+| `STOCK_TRANSFER_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `STOCK_TRANSFER_CREATE` | ✓ | ✓ | ✓ | ✓ |  |  |
+| `STOCK_TRANSFER_APPROVE` | ✓ | ✓ |  |  |  |  |
+| `STOCK_TRANSFER_COMPLETE` | ✓ | ✓ | ✓ |  |  |  |
+| `STOCK_ADJUSTMENT_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |  |
+| `STOCK_ADJUSTMENT_CREATE` | ✓ | ✓ | ✓ | ✓ |  |  |
+| `STOCK_ADJUSTMENT_APPROVE` | ✓ | ✓ |  |  |  |  |
+| `STOCK_ADJUSTMENT_COMPLETE` | ✓ | ✓ |  |  |  |  |
+| `AUDIT_READ` | ✓ |  |  |  |  |  |
+| `REPORT_READ` | ✓ | ✓ |  |  | ✓ |  |
+
+`WAREHOUSE_ACCESS_GLOBAL` explicitly covers all active, undeleted warehouses and is seeded only for `ADMIN`. A warehouse-specific operation still requires its functional permission. The authorization foundation does not define document-state transitions or approval separation. Future services must enforce those business rules alongside this matrix.
+
+V16 adds `USER_PASSWORD_RESET` and `USER_UNLOCK` to `ADMIN` only. The application protects all grants on the ADMIN role. Administrative delegation checks the actor’s effective permissions against both the target and the proposed grants.
+
+The Phase 3.5 integration suite compares every permission and grant above with a freshly migrated PostgreSQL database. Production changes to mutable roles may intentionally differ from these defaults. A warehouse-specific endpoint in a future module must enforce the functional grant and warehouse scope independently.

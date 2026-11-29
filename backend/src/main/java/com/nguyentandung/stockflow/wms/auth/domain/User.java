@@ -1,7 +1,7 @@
 package com.nguyentandung.stockflow.wms.auth.domain;
 
 import com.nguyentandung.stockflow.wms.shared.persistence.SoftDeletableEntity;
-import com.nguyentandung.stockflow.wms.auth.domain.AccountStatus;
+import java.time.Instant;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -32,6 +32,22 @@ public class User extends SoftDeletableEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 32)
     private AccountStatus status = AccountStatus.ACTIVE;
+
+    @Setter
+    @Column(name = "failed_login_attempts", nullable = false)
+    private int failedLoginAttempts;
+
+    @Setter
+    @Column(name = "locked_until")
+    private Instant lockedUntil;
+
+    @Column(name = "security_version", nullable = false, insertable = false, updatable = false)
+    private long securityVersion;
+
+    public boolean canAuthenticate(Instant now) {
+        return status == AccountStatus.ACTIVE && getDeletedAt() == null
+                && (lockedUntil == null || !lockedUntil.isAfter(now));
+    }
 
     @ManyToMany
     @JoinTable(name = "user_roles",

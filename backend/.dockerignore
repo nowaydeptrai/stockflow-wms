@@ -3,3 +3,6 @@ target
 .vscode
 .env
 .env.*
+secrets/
+**/*.pem
+**/*.key

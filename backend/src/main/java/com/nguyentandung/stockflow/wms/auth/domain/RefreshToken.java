@@ -8,6 +8,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.UUID;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -33,12 +34,24 @@ public class RefreshToken extends CreatedEntity {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    @Column(name = "family_id", nullable = false, updatable = false)
+    private UUID familyId;
+
+    @Column(name = "rotated_at")
+    private Instant rotatedAt;
+
     protected RefreshToken() {
     }
 
-    public RefreshToken(User user, String tokenHash, Instant expiresAt) {
+    public RefreshToken(User user, String tokenHash, Instant expiresAt, UUID familyId) {
         this.user = user;
         this.tokenHash = tokenHash;
         this.expiresAt = expiresAt;
+        this.familyId = familyId;
+    }
+
+    public void rotate(Instant now) {
+        revokedAt = now;
+        rotatedAt = now;
     }
 }

@@ -33,7 +33,27 @@ erDiagram
     ROLES ||--o{ ROLE_PERMISSIONS : role_id
     PERMISSIONS ||--o{ ROLE_PERMISSIONS : permission_id
     USERS ||--o{ REFRESH_TOKENS : user_id
+    USERS ||--o{ USER_WAREHOUSE_ACCESS : user_id
+    USERS ||--o{ USER_WAREHOUSE_ACCESS : assigned_by
+    WAREHOUSES ||--o{ USER_WAREHOUSE_ACCESS : warehouse_id
+    USER_WAREHOUSE_ACCESS {
+        bigint user_id PK, FK
+        bigint warehouse_id PK, FK
+        bigint assigned_by FK
+        timestamptz assigned_at
+    }
+    USERS {
+        integer failed_login_attempts
+        timestamptz locked_until
+        bigint security_version
+    }
+    REFRESH_TOKENS {
+        uuid family_id
+        timestamptz rotated_at
+    }
 ```
+
+Mọi lần xoay vòng trong cùng phiên dùng chung `family_id`. Index duy nhất một phần giới hạn mỗi họ còn một token chưa thu hồi.
 
 ## Danh mục, đơn vị và đối tác
 

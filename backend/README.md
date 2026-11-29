@@ -4,6 +4,8 @@ Backend dùng Java 21, Spring Boot 4.0.10, Maven và PostgreSQL. Docker Desktop 
 
 ## Chạy bằng Docker Compose
 
+Tạo cặp khóa RSA theo [hướng dẫn Phase 3.1](docs/TASK3_IMPLEMENTATION_REPORT.md#development-keys-and-startup). Đặt thư mục chứa khóa qua biến `JWT_KEY_DIRECTORY`. Compose gắn thư mục khóa ở chế độ chỉ đọc.
+
 Từ thư mục gốc của repository:
 
 ```powershell
@@ -13,24 +15,25 @@ docker compose up -d --build backend
 docker compose logs -f backend
 ```
 
-Backend lắng nghe trên cổng 8080. PostgreSQL dùng volume `pgdata`. Compose hiện tại dùng cấu hình và tài khoản dành cho máy phát triển.
+Compose công bố backend trên `127.0.0.1:8080` và PostgreSQL trên `127.0.0.1:5432`. PostgreSQL dùng volume `pgdata`. Cấu hình và tài khoản Compose dành cho máy phát triển.
 
 ## Chạy backend trực tiếp
 
-Với PostgreSQL cục bộ và tài khoản phát triển mặc định, chạy `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"` trong `backend`. Profile này kết nối đến `localhost:5432/stockflow`. Có thể đổi kết nối qua `DB_URL`, `DB_USERNAME` và `DB_PASSWORD`. JVM do Maven khởi chạy dùng UTC để PostgreSQL nhận mã múi giờ được hỗ trợ.
+Với PostgreSQL cục bộ và tài khoản phát triển mặc định, chạy `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev" "-Dspring-boot.run.arguments=--server.address=127.0.0.1"` trong `backend`. Profile này kết nối đến `localhost:5432/stockflow`. Có thể đổi kết nối qua `DB_URL`, `DB_USERNAME` và `DB_PASSWORD`. JVM do Maven khởi chạy dùng UTC để PostgreSQL nhận mã múi giờ được hỗ trợ.
 
 Chuẩn bị PostgreSQL và cấp biến môi trường cho tiến trình backend theo [mẫu `.env.example`](.env.example). Khi chạy trực tiếp, đặt biến trong shell hoặc cấu hình chạy của IDE. Ví dụ với PowerShell, nhập thông tin của cơ sở dữ liệu đang chạy:
 
 ```powershell
 cd backend
+# Cấp JWT_PRIVATE_KEY_PATH và JWT_PUBLIC_KEY_PATH trong shell này trước khi chạy.
 $env:SPRING_PROFILES_ACTIVE = 'dev'
 $env:SPRING_DATASOURCE_URL = Read-Host 'JDBC URL'
 $env:SPRING_DATASOURCE_USERNAME = Read-Host 'Database username'
 $env:SPRING_DATASOURCE_PASSWORD = Read-Host 'Database password' -MaskInput
-.\mvnw.cmd spring-boot:run
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.address=127.0.0.1"
 ```
 
-`-MaskInput` yêu cầu PowerShell 7.2 trở lên. Có thể cấp các biến ngay trong cấu hình chạy của IDE. Trên Linux/macOS, dùng `./mvnw spring-boot:run`. Profile `dev` bật log DEBUG cho ứng dụng. Khi triển khai, đặt `SPRING_PROFILES_ACTIVE=prod` và cấp thông tin kết nối từ hệ thống quản lý bí mật của môi trường. Dành `JWT_SECRET` cho lúc triển khai JWT.
+`-MaskInput` yêu cầu PowerShell 7.2 trở lên. Có thể cấp các biến ngay trong cấu hình chạy của IDE. Trên Linux/macOS, dùng `./mvnw spring-boot:run`. Profile `dev` bật log DEBUG cho ứng dụng. Khi triển khai, đặt `SPRING_PROFILES_ACTIVE=prod`, cấp thông tin kết nối và khóa RSA từ hệ thống quản lý bí mật, rồi cấu hình `JWT_ISSUER` và `JWT_AUDIENCE`.
 
 ## Build và kiểm thử
 
@@ -40,6 +43,9 @@ Chạy `.\mvnw.cmd clean verify` trong `backend` hoặc `./mvnw clean verify` tr
 - [Cấu trúc dự án](docs/PROJECT_STRUCTURE.md)
 - [Quy ước viết mã](docs/CODING_CONVENTIONS.md)
 - [Chuẩn API](docs/API_STANDARDS.md)
+- [Thiết lập xác thực cho môi trường phát triển](docs/DEVELOPMENT_SETUP.md)
+- [API xác thực](docs/API_AUTHENTICATION.md)
+- [Kết quả nghiệm thu Task 3](docs/TASK3_FINAL_ACCEPTANCE_REPORT.md)
 - [Thiết kế cơ sở dữ liệu và danh sách migration](docs/DATABASE_DESIGN.md)
 - [Sơ đồ quan hệ](docs/ERD.md)
 - [Từ điển dữ liệu](docs/DATA_DICTIONARY.md)

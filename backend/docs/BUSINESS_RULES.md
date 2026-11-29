@@ -20,7 +20,7 @@ Gọi `next_document_number('GOODS_RECEIPT', 2026)` trong transaction gán mã. 
 
 ## Danh tính và hệ thống
 
-Nền tảng hỗ trợ ADMIN, WAREHOUSE_MANAGER, STOREKEEPER, WAREHOUSE_STAFF, ACCOUNTANT và VIEWER qua dữ liệu role/permission. Cấp quyền dựa trên permission. Danh sách quyền cụ thể, dữ liệu khởi tạo và chính sách người tạo khác người duyệt cho chứng từ giá trị cao thuộc bước nghiệp vụ. Dữ liệu chỉ lưu password hash và refresh token hash. Thiết kế API xác thực sẽ quyết định thuật toán hash, rotation và thu hồi.
+Nền tảng hỗ trợ ADMIN, WAREHOUSE_MANAGER, STOREKEEPER, WAREHOUSE_STAFF, ACCOUNTANT và VIEWER. Dịch vụ kiểm tra quyền chức năng và phạm vi kho độc lập. Cơ sở dữ liệu lưu password hash BCrypt và refresh token hash SHA-256. Refresh token được xoay vòng và xử lý thu hồi theo họ. Chính sách người tạo khác người duyệt cho chứng từ giá trị cao thuộc bước nghiệp vụ. Xem [ma trận quyền](AUTHORIZATION_MATRIX.md) và [luồng xác thực](AUTHENTICATION_FLOW.md).
 
 Audit chỉ thêm và chứa JSONB trước/sau có kiểm soát. Loại bỏ bí mật khỏi payload audit. Attachment lưu metadata và khóa object storage. Giải quyết ủy quyền tệp và tham chiếu đa hình ở service. Production cần tách quyền chạy migration khỏi runtime, giới hạn thao tác DDL và TRUNCATE.
 

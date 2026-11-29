@@ -4,7 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -83,10 +88,13 @@ class PersistenceIntegrationTests {
                     "goods_receipts", "goods_receipt_items", "sales_orders", "sales_order_items",
                     "goods_issues", "goods_issue_items", "stock_transfers", "stock_transfer_items",
                     "stock_adjustments", "stock_adjustment_items", "document_sequences", "audit_logs",
-                    "attachments", "stock_reservations");
+                    "attachments", "stock_reservations", "user_warehouse_access");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(12);
-        assertThat(entityManagers.getMetamodel().getEntities()).hasSize(32);
+                .isEqualTo(16);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1','2','3','4','5','6','7','8','9','10','11','12','13','14','15')",
+                Integer.class)).isEqualTo(15);
+        assertThat(entityManagers.getMetamodel().getEntities()).hasSize(33);
     }
 
     @Test
@@ -213,7 +221,40 @@ class PersistenceIntegrationTests {
             entityManager.getTransaction().commit();
         }
         assertThat(auditLogs.findById(entry.getId()).orElseThrow().getAfterValues()).isEqualTo(changes);
+        rejects("55000", () -> jdbc.update("UPDATE audit_logs SET action = 'changed' WHERE id = ?", entry.getId()));
         rejects("55000", () -> jdbc.update("DELETE FROM audit_logs WHERE id = ?", entry.getId()));
+        rejects("55000", () -> jdbc.execute("TRUNCATE audit_logs"));
+        assertThat(auditLogs.findById(entry.getId()).orElseThrow().getAction()).isEqualTo("COMPLETE");
+    }
+
+    @Test
+    void seededRegistryAndEveryDefaultGrantMatchTheDocumentedMatrix() throws Exception {
+        var roles = List.of("ADMIN", "WAREHOUSE_MANAGER", "STOREKEEPER", "WAREHOUSE_STAFF", "ACCOUNTANT", "VIEWER");
+        var permissions = new HashSet<String>();
+        var grants = new ArrayList<String>();
+        for (String line : Files.readAllLines(Path.of("docs", "AUTHORIZATION_MATRIX.md"))) {
+            if (!line.startsWith("| `")) {
+                continue;
+            }
+            var cells = line.split("\\|", -1);
+            if (cells.length != roles.size() + 3) {
+                continue;
+            }
+            String permission = cells[1].strip().replace("`", "");
+            assertThat(permissions.add(permission)).isTrue();
+            for (int i = 0; i < roles.size(); i++) {
+                if ("✓".equals(cells[i + 2].strip())) {
+                    grants.add(roles.get(i) + ":" + permission);
+                }
+            }
+        }
+        assertThat(permissions).hasSize(64);
+        assertThat(jdbc.queryForList("select code from permissions", String.class)).containsExactlyInAnyOrderElementsOf(permissions);
+        assertThat(jdbc.queryForList("select code from roles", String.class)).containsExactlyInAnyOrderElementsOf(roles);
+        assertThat(jdbc.queryForList("""
+                select r.code || ':' || p.code from role_permissions rp
+                join roles r on r.id=rp.role_id join permissions p on p.id=rp.permission_id
+                """, String.class)).containsExactlyInAnyOrderElementsOf(grants);
     }
 
     @Test
