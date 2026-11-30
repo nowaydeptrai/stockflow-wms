@@ -13,10 +13,10 @@ Package gốc `com.nguyentandung.stockflow.wms`. Entity nằm trong `<module>.do
 | `role_permissions` | `Role.permissions` | Khóa ghép |
 | `refresh_tokens` | `auth.domain.RefreshToken` | CreatedEntity |
 | `user_warehouse_access` | `auth.domain.UserWarehouseAccess` | `@EmbeddedId` |
-| `categories` | `catalog.domain.Category` | SoftDeletableEntity |
-| `units` | `catalog.domain.Unit` | SoftDeletableEntity |
-| `products` | `catalog.domain.Product` | SoftDeletableEntity |
-| `unit_conversions` | `catalog.domain.UnitConversion` | AuditableEntity |
+| `categories` | `catalog.domain.Category` | SoftDeletableEntity + `@Version` (V17) |
+| `units` | `catalog.domain.Unit` | SoftDeletableEntity + `@Version` (V18) |
+| `products` | `catalog.domain.Product` | SoftDeletableEntity + `@Version` (V19) |
+| `unit_conversions` | `catalog.domain.UnitConversion` | AuditableEntity + lifecycle status and `@Version` (V18) |
 | `product_barcodes` | `catalog.domain.ProductBarcode` | AuditableEntity |
 | `suppliers` | `catalog.domain.Supplier` | SoftDeletableEntity |
 | `customers` | `catalog.domain.Customer` | SoftDeletableEntity |

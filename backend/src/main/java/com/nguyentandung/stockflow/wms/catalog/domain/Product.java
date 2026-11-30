@@ -10,6 +10,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import lombok.Getter;
 import lombok.Setter;
@@ -19,9 +20,12 @@ import lombok.Setter;
 @Table(name = "products")
 public class Product extends SoftDeletableEntity {
 
-    @Setter
-    @Column(name = "sku", nullable = false, length = 80)
+    @Column(name = "sku", nullable = false, length = 80, updatable = false)
     private String sku;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     @Setter
     @Column(name = "name", nullable = false, length = 200)

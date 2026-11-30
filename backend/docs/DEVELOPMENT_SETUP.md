@@ -2,18 +2,31 @@
 
 Use a currently patched Java 21 distribution, set `JAVA_HOME` to its root and verify it with `& "$env:JAVA_HOME\bin\java.exe" -version`. The development Compose ports publish on `127.0.0.1`. To apply the local-only database binding to a container started with older settings, run `docker compose up -d --no-deps postgres` and retain the existing named volume.
 
-## First administrator
+## Start the development backend
 
-Start PostgreSQL and set the RSA file paths before running the following from `backend` in Windows PowerShell. Choose a new dedicated username and a password of at least 12 characters and at most 72 UTF-8 bytes. Give the administrator a password distinct from the database password.
+Keep the existing PostgreSQL database running. If you use Compose and PostgreSQL is stopped, run `docker compose up -d postgres` from the repository root.
+
+Keep the development RSA pair in `backend/secrets/jwt-private.pem` (PKCS#8) and `backend/secrets/jwt-public.pem` (X.509). If this is a fresh setup without a development pair, follow the [development key setup](TASK3_IMPLEMENTATION_REPORT.md#development-keys-and-startup) using `backend/secrets/` as the key directory. Restrict access to that directory to accounts that need the keys.
+
+From the repository root, run:
 
 ```powershell
-$env:SPRING_PROFILES_ACTIVE = 'dev'
+.\backend\run-dev.ps1
+```
+
+The launcher resolves both key paths, sets the JWT environment variables for the application, and starts the `dev` profile at `http://127.0.0.1:8080`. Run the same command after restarting Windows or opening a new VS Code terminal. In a second terminal, check health with `curl.exe -fsS http://127.0.0.1:8080/actuator/health`.
+
+## First administrator
+
+With PostgreSQL running and the development keys in place, run the following from `backend` in Windows PowerShell. Choose a new dedicated username and a password of at least 12 characters and at most 72 UTF-8 bytes. Give the administrator a password distinct from the database password.
+
+```powershell
 $env:APP_ADMIN_BOOTSTRAP_ENABLED = 'true'
 $env:APP_ADMIN_USERNAME = Read-Host 'Initial administrator username'
 $secret = Read-Host 'Initial administrator password' -AsSecureString
 $env:APP_ADMIN_PASSWORD = [pscredential]::new('bootstrap', $secret).GetNetworkCredential().Password
 try {
-    .\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--server.address=127.0.0.1 --server.port=8080"
+    .\run-dev.ps1
 } finally {
     Remove-Item Env:APP_ADMIN_BOOTSTRAP_ENABLED,Env:APP_ADMIN_USERNAME,Env:APP_ADMIN_PASSWORD -ErrorAction SilentlyContinue
     Remove-Variable secret -ErrorAction SilentlyContinue
@@ -24,15 +37,13 @@ After verifying the administrator login, restart with bootstrap disabled and rem
 
 ## Ordinary development account
 
-Start the persistent PostgreSQL service using `docker compose up -d postgres` from the repository root. Generate local RSA keys and set the file paths using the [development key setup](TASK3_IMPLEMENTATION_REPORT.md#development-keys-and-startup).
-
-The `dev` profile can create an ordinary, unprivileged account on startup. Supply both environment variables and choose a dedicated username. An existing name is left untouched. The app hashes the password before insertion. Production never activates this provisioner.
+The `dev` profile can create an ordinary, unprivileged account on startup. From `backend`, supply both environment variables and choose a dedicated username. An existing name is left untouched. The app hashes the password before insertion. Production never activates this provisioner.
 
 ```powershell
 $env:DEV_AUTH_USERNAME = Read-Host 'Dedicated development username'
 $env:DEV_AUTH_PASSWORD = Read-Host 'Development password' -MaskInput
 try {
-    .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev" "-Dspring-boot.run.arguments=--server.address=127.0.0.1 --server.port=8081"
+    .\run-dev.ps1
 } finally {
     Remove-Item Env:DEV_AUTH_PASSWORD -ErrorAction SilentlyContinue
 }
@@ -41,7 +52,7 @@ try {
 `-MaskInput` requires PowerShell 7.2 or later. Existing account credentials can be used without enabling provisioning. Avoid printing token responses or saving them in shell history. For a manual check in a second PowerShell terminal, collect the response into variables.
 
 ```powershell
-$baseUrl = 'http://127.0.0.1:8081'
+$baseUrl = 'http://127.0.0.1:8080'
 $user = Read-Host 'Development username'
 $password = Read-Host 'Development password' -MaskInput
 curl.exe -fsS "$baseUrl/actuator/health"

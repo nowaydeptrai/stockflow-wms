@@ -82,6 +82,10 @@ erDiagram
     USERS |o--o{ CUSTOMERS : updated_by
 ```
 
+V18 giữ nguyên các quan hệ trên. UNITS và UNIT_CONVERSIONS có version. UNIT_CONVERSIONS có status và giữ duy nhất một cặp đơn vị không có thứ tự trong mỗi phạm vi sản phẩm hoặc phạm vi chung.
+
+V19 bổ sung version cho PRODUCTS và giữ nguyên các khóa ngoại.
+
 ## Kho và vị trí
 
 ```mermaid

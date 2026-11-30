@@ -10,6 +10,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -18,9 +19,12 @@ import lombok.Setter;
 @Table(name = "categories")
 public class Category extends SoftDeletableEntity {
 
-    @Setter
-    @Column(name = "code", nullable = false, length = 60)
+    @Column(name = "code", nullable = false, length = 60, updatable = false)
     private String code;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     @Setter
     @Column(name = "name", nullable = false, length = 160)

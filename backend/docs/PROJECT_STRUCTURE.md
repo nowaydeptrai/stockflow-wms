@@ -95,6 +95,20 @@ backend/
     │   │                   │           ├── SecurityProperties.java
     │   │                   │           └── SessionJwtAuthenticationConverter.java
     │   │                   ├── catalog/
+    │   │                   │   ├── api/
+    │   │                   │   │   ├── CategoryController.java
+    │   │                   │   │   ├── ProductController.java
+    │   │                   │   │   └── UnitController.java
+    │   │                   │   ├── application/
+    │   │                   │   │   ├── CategoryModels.java
+    │   │                   │   │   ├── CategoryService.java
+    │   │                   │   │   ├── ProductModels.java
+    │   │                   │   │   ├── ProductService.java
+    │   │                   │   │   ├── QuantityConversionService.java
+    │   │                   │   │   ├── UnitCatalogSupport.java
+    │   │                   │   │   ├── UnitConversionService.java
+    │   │                   │   │   ├── UnitModels.java
+    │   │                   │   │   └── UnitService.java
     │   │                   │   ├── domain/
     │   │                   │   │   ├── Category.java
     │   │                   │   │   ├── Customer.java
@@ -104,8 +118,11 @@ backend/
     │   │                   │   │   ├── Unit.java
     │   │                   │   │   └── UnitConversion.java
     │   │                   │   └── infrastructure/
+    │   │                   │       ├── CategoryRepository.java
     │   │                   │       ├── ProductBarcodeRepository.java
-    │   │                   │       └── ProductRepository.java
+    │   │                   │       ├── ProductRepository.java
+    │   │                   │       ├── UnitConversionRepository.java
+    │   │                   │       └── UnitRepository.java
     │   │                   ├── inventory/
     │   │                   │   ├── domain/
     │   │                   │   │   ├── Batch.java
@@ -188,6 +205,10 @@ backend/
     │               ├── V14__create_user_warehouse_access.sql
     │               ├── V15__seed_system_roles_and_permissions.sql
     │               ├── V16__seed_account_security_permissions.sql
+    │               ├── V17__add_category_version.sql
+    │               ├── V18__add_unit_and_conversion_lifecycle.sql
+    │               ├── V19__add_product_version.sql
+    │               ├── V20__seed_product_pricing_permissions.sql
     │               ├── V1__create_auth_tables.sql
     │               ├── V2__create_catalog_tables.sql
     │               ├── V3__create_warehouse_tables.sql

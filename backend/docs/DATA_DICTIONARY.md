@@ -139,6 +139,7 @@ code varchar(60) NOT NULL,
 name varchar(160) NOT NULL,
 parent_id bigint,
 status varchar(32) NOT NULL DEFAULT 'ACTIVE',
+version bigint NOT NULL DEFAULT 0,
 CONSTRAINT pk_categories PRIMARY KEY (id),
 CONSTRAINT uq_categories_1 UNIQUE (code),
 CONSTRAINT ck_categories_1 CHECK (parent_id <> id),
@@ -149,6 +150,8 @@ CONSTRAINT ck_categories_2 CHECK (status IN ('ACTIVE', 'INACTIVE'))
 ```
 
 Index bổ sung trên `(created_by)`, `(updated_by)`, `(parent_id)`.
+
+V17 bổ sung `version` với giá trị khởi đầu 0 cho dữ liệu hiện có.
 
 ## units
 
@@ -164,6 +167,7 @@ deleted_at timestamptz,
 code varchar(40) NOT NULL,
 name varchar(120) NOT NULL,
 status varchar(32) NOT NULL DEFAULT 'ACTIVE',
+version bigint NOT NULL DEFAULT 0,
 CONSTRAINT pk_units PRIMARY KEY (id),
 CONSTRAINT uq_units_1 UNIQUE (code),
 CONSTRAINT fk_units_created_by FOREIGN KEY (created_by) REFERENCES users (id),
@@ -195,6 +199,7 @@ max_stock numeric(20,6),
 cost_price numeric(20,6) NOT NULL DEFAULT 0,
 sale_price numeric(20,6) NOT NULL DEFAULT 0,
 status varchar(32) NOT NULL DEFAULT 'ACTIVE',
+version bigint NOT NULL DEFAULT 0,
 CONSTRAINT pk_products PRIMARY KEY (id),
 CONSTRAINT uq_products_1 UNIQUE (sku),
 CONSTRAINT ck_products_1 CHECK (min_stock >= 0 AND (max_stock IS NULL OR max_stock >= min_stock) AND cost_price >= 0 AND sale_price >= 0),
@@ -224,6 +229,8 @@ product_id bigint,
 from_unit_id bigint NOT NULL,
 to_unit_id bigint NOT NULL,
 factor numeric(24,12) NOT NULL DEFAULT 1,
+version bigint NOT NULL DEFAULT 0,
+status varchar(32) NOT NULL DEFAULT 'ACTIVE',
 CONSTRAINT pk_unit_conversions PRIMARY KEY (id),
 CONSTRAINT uq_unit_conversions_1 UNIQUE NULLS NOT DISTINCT (product_id, from_unit_id, to_unit_id),
 CONSTRAINT ck_unit_conversions_1 CHECK (from_unit_id <> to_unit_id AND factor > 0),
@@ -232,10 +239,12 @@ CONSTRAINT fk_unit_conversions_updated_by FOREIGN KEY (updated_by) REFERENCES us
 CONSTRAINT fk_unit_conversions_product_id FOREIGN KEY (product_id) REFERENCES products (id),
 CONSTRAINT fk_unit_conversions_from_unit_id FOREIGN KEY (from_unit_id) REFERENCES units (id),
 CONSTRAINT fk_unit_conversions_to_unit_id FOREIGN KEY (to_unit_id) REFERENCES units (id),
-CONSTRAINT ck_unit_conversions_2 CHECK (factor <> 'NaN'::numeric)
+CONSTRAINT ck_unit_conversions_2 CHECK (factor <> 'NaN'::numeric),
+CONSTRAINT ck_unit_conversions_status CHECK (status IN ('ACTIVE', 'INACTIVE'))
 ```
 
 Index bổ sung trên `(created_by)`, `(updated_by)`, `(from_unit_id)`, `(to_unit_id)`.
+V18 thêm index duy nhất `uq_unit_conversions_unordered_pair` trên phạm vi sản phẩm và cặp đơn vị được sắp theo ID. `NULLS NOT DISTINCT` bảo vệ phạm vi chung. Các quy đổi ngừng hoạt động vẫn giữ cặp đơn vị.
 
 ## product_barcodes
 

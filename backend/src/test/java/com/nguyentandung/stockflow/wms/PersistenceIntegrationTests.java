@@ -90,10 +90,10 @@ class PersistenceIntegrationTests {
                     "stock_adjustments", "stock_adjustment_items", "document_sequences", "audit_logs",
                     "attachments", "stock_reservations", "user_warehouse_access");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(16);
+                .isEqualTo(20);
         assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1','2','3','4','5','6','7','8','9','10','11','12','13','14','15')",
-                Integer.class)).isEqualTo(15);
+                "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16')",
+                Integer.class)).isEqualTo(16);
         assertThat(entityManagers.getMetamodel().getEntities()).hasSize(33);
     }
 
@@ -248,7 +248,7 @@ class PersistenceIntegrationTests {
                 }
             }
         }
-        assertThat(permissions).hasSize(64);
+        assertThat(permissions).hasSize(67);
         assertThat(jdbc.queryForList("select code from permissions", String.class)).containsExactlyInAnyOrderElementsOf(permissions);
         assertThat(jdbc.queryForList("select code from roles", String.class)).containsExactlyInAnyOrderElementsOf(roles);
         assertThat(jdbc.queryForList("""

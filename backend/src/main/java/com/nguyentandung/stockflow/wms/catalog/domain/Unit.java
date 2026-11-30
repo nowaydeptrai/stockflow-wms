@@ -7,6 +7,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -15,9 +16,12 @@ import lombok.Setter;
 @Table(name = "units")
 public class Unit extends SoftDeletableEntity {
 
-    @Setter
-    @Column(name = "code", nullable = false, length = 40)
+    @Column(name = "code", nullable = false, length = 40, updatable = false)
     private String code;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     @Setter
     @Column(name = "name", nullable = false, length = 120)

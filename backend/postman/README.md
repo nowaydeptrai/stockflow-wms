@@ -1,0 +1,66 @@
+# StockFlow Task 3 Postman suite
+
+Use this suite against the local persistent development database. It exercises all six authentication and all fourteen administration routes. Live permission replacement is a denial check against the protected ADMIN role. Successful policy replacement and last-administrator mutations are covered in isolated PostgreSQL tests. [Scenarios and coverage](TEST_SCENARIOS.md)
+
+## Import and run
+
+1. Start the backend and confirm `GET http://127.0.0.1:8080/actuator/health` returns `UP`. For a database without an administrator, use the [first-administrator instructions](../docs/DEVELOPMENT_SETUP.md#first-administrator).
+2. Import `StockFlow-Task3.postman_collection.json` and `StockFlow-Local.postman_environment.json`. Select the **StockFlow Local — Task 3** environment. Set local values for `admin_username`, `admin_password` and `test_warehouse_id`. Use an active, undeleted development warehouse. The collection restricts requests to an explicit HTTP loopback port.
+3. Run the entire collection in order with **one iteration**. Use the desktop app or desktop agent. Keep the runtime environment changes locally so folder 12 can recover an interrupted run. The scripts generate a new verification username and password, discover role and permission IDs, and keep administrator credentials separate from the test-user token pair.
+4. Expect five consecutive bad-password attempts for the disposable user. This scenario assumes the default five-failure threshold. Run sequentially and avoid concurrent login tests from the same source IP. If a run hits HTTP 429, wait at least a minute before retrying cleanup.
+5. Run **12 — Verification Cleanup** by itself if the run stops early. Keep the same environment and run name. Cleanup searches for the exact disposable username or its renamed form, checks the account ID and absence of ADMIN, removes warehouse assignments, and deactivates the fixture. It logs out only the administrator families opened by the collection. Existing administrator sessions and audit history are preserved.
+
+Keep credentials and mutated environment values local. Avoid syncing or exporting them to a shared workspace. Use a fresh environment per concurrent operator, and avoid saving token response bodies or request dumps. The committed environment has empty credentials and tokens.
+
+## Development warehouse fixture
+
+Use this only if the persistent development database has no active warehouse. From the repository root, create a uniquely tagged verification row and copy the returned ID into `test_warehouse_id`.
+
+```powershell
+$fixtureCode = 'SF-T3-QA-' + [guid]::NewGuid().ToString('N')
+$fixtureId = docker compose exec -T postgres psql -U stockflow -d stockflow -qAt -v ON_ERROR_STOP=1 -c "INSERT INTO warehouses(code,name) VALUES ('$fixtureCode','Task 3 Postman verification') RETURNING id;"
+if ($LASTEXITCODE -ne 0 -or $fixtureId -notmatch '^\d+$') { throw 'Could not provision the isolated warehouse fixture' }
+$fixtureId
+```
+
+After folder 12 passes, retire that row by its exact generated code. Keep existing warehouses and audit records intact.
+
+```powershell
+if ($fixtureCode -notmatch '^SF-T3-QA-[a-f0-9]{32}$') { throw 'Expected generated fixture code' }
+docker compose exec -T postgres psql -U stockflow -d stockflow -v ON_ERROR_STOP=1 -c "UPDATE warehouses SET status='INACTIVE' WHERE code='$fixtureCode';"
+```
+
+## Optional Newman execution
+
+Newman runs this v2.1 collection with Node.js and npm. No runner dependency is added to the project. From `backend`, run this in Windows PowerShell. The ACL-restricted temporary environment lets the runner receive credentials without printing them or passing them on the command line. It is also the recovery state if the suite fails.
+
+```powershell
+$runnerDirectory = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('StockFlow-Postman-' + [guid]::NewGuid().ToString('N')))
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+icacls.exe $runnerDirectory.FullName /inheritance:r /grant:r "${identity}:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not restrict the temporary environment directory' }
+$runtimeEnvironment = Join-Path $runnerDirectory.FullName 'run.json'
+$state = Get-Content -Raw .\postman\StockFlow-Local.postman_environment.json | ConvertFrom-Json
+($state.values | Where-Object key -eq 'admin_username').value = Read-Host 'Local administrator username'
+$secret = Read-Host 'Local administrator password' -AsSecureString
+($state.values | Where-Object key -eq 'admin_password').value = [pscredential]::new('local', $secret).GetNetworkCredential().Password
+($state.values | Where-Object key -eq 'test_warehouse_id').value = Read-Host 'Active development warehouse ID'
+[IO.File]::WriteAllText($runtimeEnvironment, ($state | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+Remove-Variable state,secret
+npm.cmd exec --yes --package=newman@6.2.3 -- newman run .\postman\StockFlow-Task3.postman_collection.json -e $runtimeEnvironment --export-environment $runtimeEnvironment --bail
+```
+
+If the run fails after creating a fixture, run cleanup using the same temporary environment. If the process was killed before Newman exported its state, recover the generated fixture username from the administrator user list for that run and set `test_username` to the original `sf-t3-` name without the `-updated` suffix. Confirm the exact match before running cleanup.
+
+```powershell
+npm.cmd exec --yes --package=newman@6.2.3 -- newman run .\postman\StockFlow-Task3.postman_collection.json -e $runtimeEnvironment --folder '12 — Verification Cleanup' --export-environment $runtimeEnvironment --bail
+```
+
+Remove the credential-bearing temporary environment after the full run or recovery succeeds.
+
+```powershell
+Remove-Item -LiteralPath $runtimeEnvironment
+Remove-Item -LiteralPath $runnerDirectory.FullName
+```
+
+[Newman documentation](https://learning.postman.com/docs/reference/newman-cli/command-line-integration-with-newman/)

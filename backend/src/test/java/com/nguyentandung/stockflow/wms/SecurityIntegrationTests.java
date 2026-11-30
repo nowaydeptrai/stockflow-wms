@@ -206,14 +206,17 @@ class SecurityIntegrationTests {
         var handlers = mappings.getHandlerMethods().entrySet().stream()
                 .filter(entry -> entry.getKey().getPatternValues().stream().anyMatch(path -> path.startsWith("/api/v1/")))
                 .toList();
-        assertThat(handlers).hasSize(20).allSatisfy(entry -> {
+        assertThat(handlers).hasSize(43).allSatisfy(entry -> {
             Class<?> controller = entry.getValue().getBeanType();
-            assertThat(controller.getPackageName()).endsWith(".auth.api");
+            assertThat(controller.getPackageName()).isIn(
+                    "com.nguyentandung.stockflow.wms.auth.api", "com.nguyentandung.stockflow.wms.catalog.api");
             assertThat(Arrays.stream(controller.getDeclaredFields()).map(Field::getType).toList())
                     .noneMatch(type -> type.getPackageName().contains(".infrastructure")
                             || type.getName().startsWith("org.springframework.jdbc")
                             || type.getName().equals("jakarta.persistence.EntityManager"));
         });
+        assertThat(handlers.stream().filter(entry ->
+                entry.getValue().getBeanType().getPackageName().endsWith(".auth.api"))).hasSize(20);
     }
 
     @Test

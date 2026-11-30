@@ -20,6 +20,10 @@ StockFlow dùng PostgreSQL 16 cho một công ty có nhiều kho. Persistence ch
 - `V14__create_user_warehouse_access.sql` — tạo phân công người dùng theo kho, với khóa ghép và FK giữ liên kết đến người cấp quyền.
 - `V15__seed_system_roles_and_permissions.sql` — thêm mã quyền còn thiếu và cấp quyền mặc định cho vai trò hệ thống mới. Giữ nguyên quyền của vai trò có sẵn.
 - `V16__seed_account_security_permissions.sql` — thêm quyền đặt lại mật khẩu và mở khóa cho ADMIN. Không thay đổi số bảng.
+- `V17__add_category_version.sql` — thêm `categories.version bigint NOT NULL DEFAULT 0` cho optimistic locking. Giữ nguyên các dòng, khóa ngoại và số bảng hiện có.
+- `V18__add_unit_and_conversion_lifecycle.sql` — thêm optimistic locking cho đơn vị và hệ số quy đổi, trạng thái quy đổi, và index duy nhất theo cặp đơn vị không có thứ tự. Giữ nguyên số bảng và dữ liệu hiện có. Dừng migration nếu phát hiện hai dòng quy đổi ngược chiều trong cùng phạm vi.
+- `V19__add_product_version.sql` — thêm `products.version bigint NOT NULL DEFAULT 0` để kiểm tra phiên bản khi cập nhật.
+- `V20__seed_product_pricing_permissions.sql` — thêm ba quyền quản lý giá cho ADMIN. Giữ nguyên số bảng và các quyền đã cấp.
 
 ## Quy ước và index
 

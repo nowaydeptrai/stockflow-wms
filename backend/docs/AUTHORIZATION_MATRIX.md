@@ -32,6 +32,9 @@ Role assignment grants the permissions listed below. Roles combine by union and 
 | `PRODUCT_CREATE` | ✓ |  |  |  |  |  |
 | `PRODUCT_UPDATE` | ✓ |  |  |  |  |  |
 | `PRODUCT_DELETE` | ✓ |  |  |  |  |  |
+| `PRODUCT_COST_UPDATE` | ✓ |  |  |  |  |  |
+| `PRODUCT_PRICE_READ` | ✓ |  |  |  |  |  |
+| `PRODUCT_PRICE_UPDATE` | ✓ |  |  |  |  |  |
 | `SUPPLIER_READ` | ✓ | ✓ |  |  | ✓ |  |
 | `SUPPLIER_MANAGE` | ✓ |  |  |  |  |  |
 | `CUSTOMER_READ` | ✓ | ✓ |  |  | ✓ |  |
@@ -82,4 +85,6 @@ Role assignment grants the permissions listed below. Roles combine by union and 
 
 V16 adds `USER_PASSWORD_RESET` and `USER_UNLOCK` to `ADMIN` only. The application protects all grants on the ADMIN role. Administrative delegation checks the actor’s effective permissions against both the target and the proposed grants.
 
-The Phase 3.5 integration suite compares every permission and grant above with a freshly migrated PostgreSQL database. Production changes to mutable roles may intentionally differ from these defaults. A warehouse-specific endpoint in a future module must enforce the functional grant and warehouse scope independently.
+V20 seeds `PRODUCT_COST_UPDATE`, `PRODUCT_PRICE_READ` and `PRODUCT_PRICE_UPDATE` for ADMIN only. Reference cost visibility reuses `INVENTORY_COST_READ` and also requires `PRODUCT_READ`. Sale price visibility requires `PRODUCT_PRICE_READ` and `PRODUCT_READ`. Pricing write grants are independent of visibility grants. [Product pricing and route permissions](API_PRODUCT_MANAGEMENT.md)
+
+The integration suite compares every permission and grant above with a freshly migrated PostgreSQL database. Production changes to mutable roles may intentionally differ from these defaults. A warehouse-specific endpoint in a future module must enforce the functional grant and warehouse scope independently.
