@@ -17,9 +17,9 @@ Package gốc `com.nguyentandung.stockflow.wms`. Entity nằm trong `<module>.do
 | `units` | `catalog.domain.Unit` | SoftDeletableEntity + `@Version` (V18) |
 | `products` | `catalog.domain.Product` | SoftDeletableEntity + `@Version` (V19) |
 | `unit_conversions` | `catalog.domain.UnitConversion` | AuditableEntity + lifecycle status and `@Version` (V18) |
-| `product_barcodes` | `catalog.domain.ProductBarcode` | AuditableEntity |
-| `suppliers` | `catalog.domain.Supplier` | SoftDeletableEntity |
-| `customers` | `catalog.domain.Customer` | SoftDeletableEntity |
+| `product_barcodes` | `catalog.domain.ProductBarcode` | AuditableEntity, MasterStatus and @Version. Product and barcode columns are immutable in JPA. |
+| `suppliers` | `catalog.domain.Supplier` | SoftDeletableEntity and @Version. Code is immutable in JPA. |
+| `customers` | `catalog.domain.Customer` | SoftDeletableEntity and @Version. Code is immutable in JPA. |
 | `warehouses` | `warehouse.domain.Warehouse` | SoftDeletableEntity |
 | `locations` | `warehouse.domain.Location` | SoftDeletableEntity |
 | `batches` | `inventory.domain.Batch` | AuditableEntity |

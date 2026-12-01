@@ -237,3 +237,7 @@ backend/
 ```
 
 Các module sở hữu package `domain` và `infrastructure` theo nhu cầu. Xem [kiến trúc](ARCHITECTURE.md) để biết hướng phụ thuộc.
+
+The barcode API uses catalog/api/BarcodeController.java with BarcodeService and BarcodeModels in catalog/application. ProductBarcode and ProductBarcodeRepository remain under catalog/domain and catalog/infrastructure. Flyway V21 adds lifecycle and version columns to the existing barcode table.
+
+SupplierController and CustomerController delegate to separate SupplierService and CustomerService components. PartnerModels and PartnerSupport share requests, mapping policy and audit fields. SupplierRepository and CustomerRepository use the existing catalog tables. V22 adds version and canonical identifier indexes.

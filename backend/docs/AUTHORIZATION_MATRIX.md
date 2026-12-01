@@ -88,3 +88,7 @@ V16 adds `USER_PASSWORD_RESET` and `USER_UNLOCK` to `ADMIN` only. The applicatio
 V20 seeds `PRODUCT_COST_UPDATE`, `PRODUCT_PRICE_READ` and `PRODUCT_PRICE_UPDATE` for ADMIN only. Reference cost visibility reuses `INVENTORY_COST_READ` and also requires `PRODUCT_READ`. Sale price visibility requires `PRODUCT_PRICE_READ` and `PRODUCT_READ`. Pricing write grants are independent of visibility grants. [Product pricing and route permissions](API_PRODUCT_MANAGEMENT.md)
 
 The integration suite compares every permission and grant above with a freshly migrated PostgreSQL database. Production changes to mutable roles may intentionally differ from these defaults. A warehouse-specific endpoint in a future module must enforce the functional grant and warehouse scope independently.
+
+Barcode list and operational lookup use PRODUCT_READ. Registration, PUT identity verification, retirement and reactivation use PRODUCT_UPDATE. Barcode access is company-wide. [Barcode API](API_BARCODE_MANAGEMENT.md)
+
+Partner reads and writes enforce separate SUPPLIER_READ, SUPPLIER_MANAGE, CUSTOMER_READ and CUSTOMER_MANAGE grants. ADMIN can manage both resources. WAREHOUSE_MANAGER and ACCOUNTANT can read both resources. [Partner API](API_PARTNER_MANAGEMENT.md)

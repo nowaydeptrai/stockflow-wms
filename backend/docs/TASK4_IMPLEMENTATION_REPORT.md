@@ -191,3 +191,84 @@ Verification ran on 30 November 2026. Build and startup logs are under backend/l
 - Added API_PRODUCT_MANAGEMENT.md. Updated this report, CATALOG_BUSINESS_RULES.md, CATALOG_API_DESIGN.md, API_CATEGORY_MANAGEMENT.md, API_UNIT_MANAGEMENT.md, AUTHORIZATION_MATRIX.md, DATABASE_DESIGN.md, DATA_DICTIONARY.md, ENTITY_MAPPING.md, ERD.md and PROJECT_STRUCTURE.md.
 - Barcode operations in Phase 4.4 must preserve product identity, keep inactive products out of operational lookup, and preserve the pricing visibility policy. Any write whose eligibility depends on product lifecycle must coordinate with the product row lock and recheck state before commit. Future document and inventory writers must likewise recheck eligibility after locking the product.
 - Bulk catalog throughput and search on large datasets remain unmeasured. The shared catalog advisory locks serialize product writes with category and unit writes. Direct SQL writers must follow the same application invariants.
+
+## Phase 4.4 - Barcode management
+
+Phase 4.4 implements five endpoints on the existing branch at checkpoint PRIVATE-RELEASE-LEDGER. Barcode definitions identify products directly. [Barcode routes, contracts and examples](API_BARCODE_MANAGEMENT.md)
+
+| Method and path | Required permission |
+| --- | --- |
+| GET /api/v1/products/{id}/barcodes | PRODUCT_READ |
+| POST /api/v1/products/{id}/barcodes | PRODUCT_UPDATE |
+| PUT /api/v1/products/{id}/barcodes/{barcodeId} | PRODUCT_UPDATE |
+| PATCH /api/v1/products/{id}/barcodes/{barcodeId}/status | PRODUCT_UPDATE |
+| GET /api/v1/products/barcode?barcode={value} | PRODUCT_READ |
+
+- Barcode values are case-sensitive JSON strings. Surrounding Java whitespace is stripped, leading zeros and internal characters are preserved, and the result must contain 1 to 128 Unicode code points. ISO controls and malformed Unicode are rejected. The lookup receives one percent-encoded query value.
+- Identifiers and ownership are immutable. PostgreSQL keeps the global unique reservation across retirement. PUT verifies the current identifier and version. Corrections retire the old definition and register a new one. PATCH changes status and advances the optimistic version. Stale versions return 409 and incorrect nested owners return 404.
+- Registration and reactivation require an active product. Administrative listing includes retired barcode definitions for inactive products. Operational lookup includes the product base unit and tracking configuration and returns 404 for ineligible definitions or products. Product status changes preserve independent barcode status.
+- Packaging-unit association would require cross-resource eligibility checks when units, base units, conversion definitions or products change. Definitions remain product-level. Quantity conversion and snapshots belong to operational flows that accept quantities in alternate units.
+- Barcode writes acquire the existing product row lock before checking state or loading a barcode definition. They take no category or unit advisory locks. The database unique constraint handles between-product races. Registration, retirement and reactivation audit allowlisted values with the actor and IDs in the same transaction.
+- Barcode DTOs omit financial values for all callers. The Phase 4.3 Product Management grants and assignments remain in effect. V20 grants PRODUCT_COST_UPDATE, PRODUCT_PRICE_READ and PRODUCT_PRICE_UPDATE to ADMIN. Reference cost visibility also uses the existing INVENTORY_COST_READ grant.
+- V21 adds status and version with defaults ACTIVE and 0 plus status and canonical-value checks. It preserves the original table, product FK index and global unique constraint. A noncanonical legacy value blocks the migration and is preserved for explicit review.
+
+**Acceptance verdict** PASS. Authenticated live verification run P44-4A8AAD743420 completed successfully against the persistent development database.
+
+### Verification on 1 December 2026
+
+The live PostgreSQL 16.16 database was at V20 with an empty product_barcodes table. StockFlow started via run-dev.ps1, validated 21 Flyway migrations, applied V21 and initialized Hibernate with schema validation. The final live inventory contains 35 application tables, 21 migrations, six roles and 67 permissions. Health returned HTTP 200 UP at 127.0.0.1:8080. All five barcode routes returned HTTP 401 when called without credentials. Run P44-4A8AAD743420 verified login as administrator 20, barcode registration, lookup, authorization, lifecycle and price omission. PostgreSQL confirmed six committed audit events and inactive fixtures. Both verification sessions were revoked and their bearers returned 401.
+
+The final Maven clean verify run passed 125 tests with zero failures, errors or skips. This includes 119 existing cases, four new PostgreSQL Testcontainers integration cases and two new normalization unit cases. The barcode integration cases verified competing registrations and status changes, product deactivation races, permission revocation, price omission, committed audit content and rollback. Logs are under backend/logs as task4-phase44-verify.log and task4-phase44-live.log.
+
+### Interactive live verification
+
+From the repository root in the VS Code PowerShell terminal, run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-phase44-live.ps1
+```
+
+The verifier prompts for the password of the existing local administrator and checks the authenticated identity against admin user ID 20. It uses the loopback API and the stockflow-db Docker container for read-only PostgreSQL assertions. Each run uses its own fixture prefix. The verifier checks audit rows and fixture status, deactivates its fixtures, logs out both verification sessions and checks that their bearers return 401. It records only check results and fixture IDs in backend/logs/task4-phase44-live-P44-*.log.
+
+The follow-up Maven clean verify run passed 125 tests with zero failures, errors or skips. The verifier passed PowerShell parsing and an anonymous HTTP and read-only PostgreSQL smoke test. The authenticated results are recorded above.
+
+### Changed files
+
+- Added BarcodeController, BarcodeModels, BarcodeService, V21__add_product_barcode_lifecycle.sql, BarcodeServiceTests and verify-phase44-live.ps1.
+- Updated ProductBarcode, ProductBarcodeRepository, ProductIntegrationTests, PersistenceIntegrationTests and SecurityIntegrationTests.
+- Added API_BARCODE_MANAGEMENT.md. Updated this report, CATALOG_BUSINESS_RULES.md, CATALOG_API_DESIGN.md, API_PRODUCT_MANAGEMENT.md, API_UNIT_MANAGEMENT.md, AUTHORIZATION_MATRIX.md, DATABASE_DESIGN.md, DATA_DICTIONARY.md, ENTITY_MAPPING.md, ERD.md and PROJECT_STRUCTURE.md.
+
+## Phase 4.5 - Supplier and customer management
+
+**Acceptance verdict** PASS. Authenticated verification run P45-09E3F024D687 passed against the persistent development database.
+
+### Delivered
+
+- Added five routes per resource under /api/v1/suppliers and /api/v1/customers. GET collection and detail use the respective READ grant. POST, PUT and PATCH /{id}/status use the respective MANAGE grant. The catalog now exposes 38 routes. ADMIN manages both resources. ACCOUNTANT and WAREHOUSE_MANAGER have both read grants. No warehouse assignment is required. [Routes and examples](API_PARTNER_MANAGEMENT.md)
+- Codes are trimmed, uppercased ASCII identifiers with a 60-character limit and immutable after creation. Each table independently reserves canonical codes across active, inactive and soft-deleted rows. Duplicate and stale writes return 409.
+- Names are required and limited to 200 characters. Optional email, phone and address are trimmed and blank values become null. Email is validated, phone strings preserve leading zeros and international prefixes, and address is capped at 2,000 characters. Address permits line breaks and tabs. Listings support literal case-insensitive code, name, email and phone search, status filtering, bounded pages and allowlisted sorting.
+- Partner deactivation preserves all referenced documents, including drafts. Administrative detail can resolve inactive partners. Current code and IDs persist through reactivation. Future document writers must lock the partner row and recheck active, undeleted status before assigning a new partner. Approval and posting rules for existing drafts and immutable document snapshots belong to those workflows.
+- V22 adds version bigint with default 0 to both existing partner tables and a canonical unique index per table. Legacy spelling is preserved. Canonical collisions stop the migration. All 21 prior migrations and existing document foreign keys remain intact.
+- PUT and PATCH serialize per partner row and use JPA @Version. Creation relies on database uniqueness across concurrent requests. Mutations and their append-only audit records commit together. Audit payloads contain actor, identity, state, field names and contact-presence flags. Raw contact values are omitted. Existing AUDIT_READ grants remain in place.
+- Large-catalog search performance remains unmeasured. Barcode-to-packaging-unit association stays deferred. Future operations must snapshot applied unit conversions. Task 3 production-hardening requirements remain applicable.
+
+### Verification on 1 December 2026
+
+- Maven clean verify passed 134 tests with zero failures, errors or skips. The suite includes all 125 existing cases, seven PostgreSQL Testcontainers partner cases and two normalization unit cases. PostgreSQL cases verified normalization, separate namespaces, legacy collision protection, both resources' concurrent duplicates and stale writes, lifecycle and document-reference preservation, permission separation and revocation, redacted audit data and audit rollback.
+- The latest backend started with run-dev.ps1. Persistent PostgreSQL 16.16 validated 22 Flyway migrations and applied V22. Hibernate initialized with schema validation. The live inventory contains 35 application tables, 22 successful migrations, 6 roles and 67 permissions. Health returned HTTP 200 UP and all ten anonymous partner requests returned HTTP 401. Both partner tables were empty at deployment.
+- The interactive verifier passed PowerShell parsing and smoke checks of its HTTP and PostgreSQL helpers. It uses the existing admin account (ID 20), masked password entry, dedicated partners and test accounts, and two generated permission roles for grant isolation. It removes only those fixture roles, deactivates the fixture records, checks audit and cleanup in PostgreSQL and revokes the verification sessions. Run P45-09E3F024D687 authenticated administrator 20, verified both partner lifecycles and grant separation, confirmed five committed audit events per resource, deactivated both partners and all three fixture users, removed temporary roles and revoked all verification sessions. [Interactive command](API_PARTNER_MANAGEMENT.md#live-verification)
+- Logs are under backend/logs as task4-phase45-verify.log, task4-phase45-startup.log and task4-phase45-live-P45-*.log after an interactive run.
+
+### Changed files
+
+- Added SupplierController, CustomerController, SupplierService, CustomerService, SupplierRepository, CustomerRepository, PartnerModels and PartnerSupport. Updated Supplier and Customer.
+- Added V22__add_partner_versions_and_canonical_code_indexes.sql, PartnerIntegrationTests, PartnerModelsTests and verify-phase45-live.ps1. Updated existing route-count and migration-count assertions.
+- Added API_PARTNER_MANAGEMENT.md. Updated this report, CATALOG_BUSINESS_RULES.md, CATALOG_API_DESIGN.md, AUTHORIZATION_MATRIX.md, DATABASE_DESIGN.md, DATA_DICTIONARY.md, ENTITY_MAPPING.md, ERD.md and PROJECT_STRUCTURE.md.
+
+Phase 4.6 final acceptance requires an end-to-end catalog run, security and transaction audits, full regression, Postman artifacts and a final acceptance report under Task4.md.
+
+## Phase 4.6 - Catalog integration and acceptance
+
+Phase 4.5 passed authenticated verification under P45-09E3F024D687. The final regression run passed 134 tests with zero failures, errors or skips. Live PostgreSQL 16.16 contains 35 application tables, 22 migrations, six roles and 67 permissions. All 38 anonymous catalog calls returned 401. The isolated query benchmark measured 3,400 transactions without errors and found a sequential conversion pair scan. The revised query uses the existing unique index, and all 134 tests passed after the fix. The 99-request Postman collection passed static validation. Authenticated persistent run T4-354A1F674C41 returned RESULT PASS against the loopback backend and stockflow PostgreSQL on port 5432 at V22. It verified all seven catalog resources and 38 routes, administrator 20 and effective grants, viewer pricing protection, concurrency contracts and lifecycle dependencies. PostgreSQL confirmed 11 inactive catalog fixtures, 11 redacted creation audits attributed to administrator 20, and inactive viewer 28. Both verification bearers returned 401 after logout, and neither account had an unrevoked refresh session. Final backend health returned HTTP 200 UP. Conversion pair P95 improved from 0.335 ms to 0.267 ms. The Postman collection was statically validated and was not executed through Postman or Newman.
+
+**Final acceptance verdict** PASS. Approved for continued development. [Final acceptance report](TASK4_FINAL_ACCEPTANCE_REPORT.md)

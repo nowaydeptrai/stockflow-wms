@@ -67,3 +67,5 @@ Multiply by the stored factor for DIRECT or divide by it for RECIPROCAL. An elig
 See [catalog business rules](CATALOG_BUSINESS_RULES.md) for coordination and historical document requirements.
 
 Product mutations take the unit and conversion advisory lock after the category lock. Retire active product conversions before changing product status. A proposed base unit must be part of every remaining active product-specific pair.
+
+Barcode lookup exposes the product base unit for identification. Barcode definitions carry no packaging unit or conversion dependency. [Barcode API](API_BARCODE_MANAGEMENT.md)

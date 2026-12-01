@@ -220,3 +220,7 @@ erDiagram
     USERS |o--o{ AUDIT_LOGS : actor_id
     USERS ||--o{ ATTACHMENTS : uploaded_by
 ```
+
+V21 adds lifecycle status and optimistic version to PRODUCT_BARCODES.
+
+V22 adds optimistic version columns to SUPPLIERS and CUSTOMERS. Purchase orders and goods receipts retain supplier references. Sales orders and goods issues retain customer references.

@@ -1,12 +1,8 @@
 package com.nguyentandung.stockflow.wms.catalog.domain;
 
 import com.nguyentandung.stockflow.wms.shared.persistence.AuditableEntity;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.Table;
+import com.nguyentandung.stockflow.wms.shared.persistence.MasterStatus;
+import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -15,14 +11,21 @@ import lombok.Setter;
 @Table(name = "product_barcodes")
 public class ProductBarcode extends AuditableEntity {
 
-    @Setter
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "product_id", nullable = false)
+    @JoinColumn(name = "product_id", nullable = false, updatable = false)
     private Product product;
 
-    @Setter
-    @Column(name = "barcode", nullable = false, length = 128)
+    @Column(name = "barcode", nullable = false, length = 128, updatable = false)
     private String barcode;
+
+    @Setter
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private MasterStatus status = MasterStatus.ACTIVE;
+
+    @Version
+    @Column(nullable = false)
+    private long version;
 
     protected ProductBarcode() {
     }

@@ -16,6 +16,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import com.nguyentandung.stockflow.wms.auth.application.SessionPrincipal;
+import com.nguyentandung.stockflow.wms.catalog.application.BarcodeModels.CreateBarcode;
+import com.nguyentandung.stockflow.wms.catalog.application.BarcodeService;
 import com.nguyentandung.stockflow.wms.catalog.application.ProductModels.CreateProduct;
 import com.nguyentandung.stockflow.wms.catalog.application.ProductService;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +50,7 @@ class ProductIntegrationTests {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder passwords;
     @Autowired ProductService products;
+    @Autowired BarcodeService barcodeService;
     @Autowired TransactionTemplate transactions;
 
     private String prefix;
@@ -280,6 +283,121 @@ class ProductIntegrationTests {
         assertThat(jdbc.queryForObject("select count(*) from products where id=?", Integer.class, created[0])).isZero();
         assertThat(jdbc.queryForObject("select count(*) from audit_logs where entity_type='PRODUCT' and entity_id=?",
                 Integer.class, "" + created[0])).isZero();
+    }
+
+    @Test
+    void managesBarcodeIdentityLifecycleAndProductEligibility() throws Exception {
+        long product = create("BAR", "Product").path("id").asLong();
+        long other = create("OTHER", "Other").path("id").asLong();
+        String path = PRODUCTS + "/" + product + "/barcodes";
+        String otherPath = PRODUCTS + "/" + other + "/barcodes";
+        String code = "000" + prefix + "/A+%?#,";
+        var first = write(post(path), Map.of("barcode", " " + code + " "), admin, 201);
+        String firstPath = path + "/" + first.path("id").asLong();
+        String second = "X".repeat(128 - prefix.length()) + prefix;
+        write(post(path), Map.of("barcode", second), admin, 201);
+        var lookup = get(PRODUCTS + "/barcode").param("barcode", code);
+        assertThat(read(lookup, admin).path("barcode").asText()).isEqualTo(code);
+        assertThat(read(get(path), admin).path("totalElements").asLong()).isEqualTo(2);
+        for (Object invalid : List.of(" ", "A\u0000B", second + "X", 123)) {
+            assertThat(submit(post(path), Map.of("barcode", invalid), admin)).isEqualTo(400);
+        }
+        assertThat(submit(post(PRODUCTS + "/" + Long.MAX_VALUE + "/barcodes"), Map.of("barcode", code), admin))
+                .isEqualTo(404);
+        assertThat(getStatus(get(PRODUCTS + "/barcode").param("barcode", code, second), admin)).isEqualTo(400);
+        assertThat(getStatus(get(PRODUCTS + "/barcode").param("barcode", "unknown-" + prefix), admin)).isEqualTo(404);
+        assertThat(submit(put(otherPath + "/" + first.path("id").asLong()),
+                Map.of("barcode", code, "version", 0), admin)).isEqualTo(404);
+        assertThat(submit(put(firstPath), Map.of("barcode", "NEW", "version", 0), admin)).isEqualTo(409);
+        assertThat(submit(put(firstPath), Map.of("barcode", code, "version", 0), admin)).isEqualTo(200);
+        assertThat(change(path, first.path("id").asLong(), "INACTIVE", 0)).isEqualTo(200);
+        assertThat(submit(put(firstPath), Map.of("barcode", code, "version", 0), admin)).isEqualTo(409);
+        assertThat(getStatus(lookup, admin)).isEqualTo(404);
+        assertThat(submit(post(otherPath), Map.of("barcode", code), admin)).isEqualTo(409);
+        assertThat(change(PRODUCTS, product, "INACTIVE", 0)).isEqualTo(200);
+        assertThat(read(get(path), admin).path("totalElements").asLong()).isEqualTo(2);
+        assertThat(getStatus(get(PRODUCTS + "/barcode").param("barcode", second), admin)).isEqualTo(404);
+        assertThat(change(path, first.path("id").asLong(), "ACTIVE", 1)).isEqualTo(422);
+        assertThat(change(PRODUCTS, product, "ACTIVE", 1)).isEqualTo(200);
+        assertThat(getStatus(lookup, admin)).isEqualTo(404);
+        assertThat(change(path, first.path("id").asLong(), "ACTIVE", 1)).isEqualTo(200);
+        assertThat(getStatus(lookup, admin)).isEqualTo(200);
+        assertThat(jdbc.queryForList("""
+                select action from audit_logs where entity_type='PRODUCT_BARCODE' and entity_id=? order by id
+                """, String.class, first.path("id").asText()))
+                .containsExactly("BARCODE_REGISTERED", "BARCODE_RETIRED", "BARCODE_REACTIVATED");
+    }
+
+    @Test
+    void coordinatesBarcodeRegistrationAndStatusRaces() throws Exception {
+        long first = create("BAR-A", "First").path("id").asLong();
+        long second = create("BAR-B", "Second").path("id").asLong();
+        String a = PRODUCTS + "/" + first + "/barcodes";
+        String b = PRODUCTS + "/" + second + "/barcodes";
+        var body = Map.of("barcode", prefix);
+        assertThat(race(() -> submit(post(a), body, admin), () -> submit(post(b), body, admin)))
+                .containsExactlyInAnyOrder(201, 409);
+        long id = write(post(a), Map.of("barcode", prefix + "-EDIT"), admin, 201).path("id").asLong();
+        assertThat(race(() -> change(a, id, "INACTIVE", 0), () -> change(a, id, "INACTIVE", 0)))
+                .containsExactlyInAnyOrder(200, 409);
+        assertThat(race(() -> submit(post(a), Map.of("barcode", prefix + "-RACE"), admin),
+                () -> change(PRODUCTS, first, "INACTIVE", 0))).isIn(List.of(201, 200), List.of(422, 200));
+        assertThat(getStatus(get(PRODUCTS + "/barcode").param("barcode", prefix + "-RACE"), admin)).isEqualTo(404);
+    }
+
+    @Test
+    void enforcesBarcodePermissionsAndOmitsFinancialFields() throws Exception {
+        var body = createBody(prefix, "Priced", unit, category);
+        body.put("costPrice", 12);
+        body.put("salePrice", 20);
+        long product = write(post(PRODUCTS), body, admin, 201).path("id").asLong();
+        String path = PRODUCTS + "/" + product + "/barcodes";
+        long manager = account(null);
+        long role = grant(manager, "PRODUCT_UPDATE");
+        String editor = login(manager);
+        String viewer = login(account("VIEWER"));
+        assertThat(submit(post(path), Map.of("barcode", prefix), null)).isEqualTo(401);
+        assertThat(submit(post(path), Map.of("barcode", prefix), viewer)).isEqualTo(403);
+        var first = write(post(path), Map.of("barcode", prefix), editor, 201);
+        var lookup = get(PRODUCTS + "/barcode").param("barcode", prefix);
+        assertThat(getStatus(lookup, editor)).isEqualTo(403);
+        for (var token : List.of(viewer, admin)) {
+            var result = read(get(PRODUCTS + "/barcode").param("barcode", prefix), token);
+            assertThat(result.has("costPrice") || result.has("salePrice")).isFalse();
+        }
+        assertThat(jdbc.queryForObject("""
+                select count(*) from audit_logs where entity_type='PRODUCT_BARCODE' and entity_id=?
+                  and actor_id=? and after_values ->> 'productId'=?
+                  and after_values ->> 'costPrice' is null and after_values ->> 'salePrice' is null
+                """, Integer.class, first.path("id").asText(), manager, "" + product)).isEqualTo(1);
+        jdbc.update("delete from role_permissions where role_id=?", role);
+        assertThat(submit(post(path), Map.of("barcode", prefix + "-NEW"), editor)).isEqualTo(403);
+    }
+
+    @Test
+    void rollsBackBarcodeAndAuditTogether() throws Exception {
+        long product = create("ROLL", "Product").path("id").asLong();
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                new SessionPrincipal(actorId, UUID.randomUUID(), 0), null,
+                List.of(new SimpleGrantedAuthority("PRODUCT_UPDATE"))));
+        SecurityContextHolder.setContext(context);
+        long[] id = new long[1];
+        try {
+            assertThatThrownBy(() -> transactions.executeWithoutResult(transaction -> {
+                id[0] = barcodeService.create(product,
+                        new CreateBarcode(
+                                json.valueToTree(prefix))).id();
+                throw new IllegalStateException("rollback test");
+            })).isInstanceOf(IllegalStateException.class);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+        assertThat(id[0]).isPositive();
+        assertThat(jdbc.queryForObject("select count(*) from product_barcodes where id=?", Integer.class, id[0]))
+                .isZero();
+        assertThat(jdbc.queryForObject("select count(*) from audit_logs where entity_type='PRODUCT_BARCODE' and entity_id=?",
+                Integer.class, "" + id[0])).isZero();
     }
 
     private JsonNode create(String suffix, String name) throws Exception {

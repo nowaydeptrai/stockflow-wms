@@ -1,6 +1,6 @@
 # Catalog API design
 
-Phases 4.1 through 4.3 implement categories, units, conversions and products. Barcode and partner endpoints remain proposed. [Category API](API_CATEGORY_MANAGEMENT.md) · [Unit and conversion API](API_UNIT_MANAGEMENT.md) · [Product API](API_PRODUCT_MANAGEMENT.md)
+Phases 4.1 through 4.5 implement categories, units, conversions, products, barcodes and partners. [Partner API](API_PARTNER_MANAGEMENT.md) [Category API](API_CATEGORY_MANAGEMENT.md) · [Unit and conversion API](API_UNIT_MANAGEMENT.md) · [Product API](API_PRODUCT_MANAGEMENT.md)
 
 ## Shared contract
 
@@ -21,7 +21,7 @@ All paths below are relative to /api/v1. A collection and its detail path share 
 | Units | GET /units, /units/{id} · UNIT_READ | POST /units, PUT /units/{id} · UNIT_MANAGE | PATCH /units/{id}/status · UNIT_MANAGE |
 | Conversions | GET /unit-conversions, /unit-conversions/{id}, /unit-conversions/quantity · UNIT_READ plus PRODUCT_READ when a product is supplied or a product-scoped definition is returned | POST /unit-conversions, PUT /unit-conversions/{id} · UNIT_MANAGE plus PRODUCT_UPDATE for product-scoped definitions | PATCH /unit-conversions/{id}/status · same as update |
 | Products | GET /products, /products/{id}, /products/sku/{sku} · PRODUCT_READ | POST /products · PRODUCT_CREATE, PUT /products/{id} · PRODUCT_UPDATE | PATCH /products/{id}/status · PRODUCT_DELETE for deactivation, PRODUCT_UPDATE for reactivation |
-| Barcodes | GET /products/{id}/barcodes, /products/barcode?barcode={value} · PRODUCT_READ | POST /products/{id}/barcodes · PRODUCT_UPDATE | PATCH /products/{id}/barcodes/{barcodeId}/status · PRODUCT_UPDATE, pending schema support |
+| Barcodes | GET /products/{id}/barcodes, /products/barcode?barcode={value} · PRODUCT_READ | POST /products/{id}/barcodes, PUT /products/{id}/barcodes/{barcodeId} · PRODUCT_UPDATE | PATCH /products/{id}/barcodes/{barcodeId}/status · PRODUCT_UPDATE |
 | Suppliers | GET /suppliers, /suppliers/{id} · SUPPLIER_READ | POST /suppliers, PUT /suppliers/{id} · SUPPLIER_MANAGE | PATCH /suppliers/{id}/status · SUPPLIER_MANAGE |
 | Customers | GET /customers, /customers/{id} · CUSTOMER_READ | POST /customers, PUT /customers/{id} · CUSTOMER_MANAGE | PATCH /customers/{id}/status · CUSTOMER_MANAGE |
 
@@ -33,9 +33,11 @@ Barcode lookup uses a query parameter so internal codes can contain URL delimite
 | Units | code, name | status | code, name |
 | Conversions | — | productId, scope, fromUnitId, toUnitId, status | fromUnitId, toUnitId |
 | Products | sku, name | status, categoryId, baseUnitId, trackBatch, trackExpiry | sku, name |
-| Product barcodes | barcode | status when supported | barcode |
-| Suppliers, customers | code, name | status | code, name |
+| Product barcodes | None | Both lifecycle states included | None |
+| Suppliers, customers | code, name, email, phone | status | code, name |
 
 Reference cost visibility requires PRODUCT_READ and INVENTORY_COST_READ. Sale price visibility requires PRODUCT_READ and PRODUCT_PRICE_READ. Writes require PRODUCT_COST_UPDATE or PRODUCT_PRICE_UPDATE for the corresponding field in addition to the underlying product write grant. Warehouse operations still require their own functional grant and warehouse authorization. [Default authorization matrix](AUTHORIZATION_MATRIX.md)
 
 See [Catalog business rules](CATALOG_BUSINESS_RULES.md) for state transitions, historical reference checks and transaction requirements.
+
+The final acceptance inventory enumerates all 38 catalog routes with their service grants, request and response types, and links to their contracts. [Task 4 endpoint inventory](TASK4_FINAL_ACCEPTANCE_REPORT.md#complete-catalog-endpoint-inventory)

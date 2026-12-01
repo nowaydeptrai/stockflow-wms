@@ -31,7 +31,12 @@ public interface UnitConversionRepository extends JpaRepository<UnitConversion, 
 
     @Query(value = """
             select * from unit_conversions
-            where product_id is not distinct from cast(:productId as bigint)
+            where product_id = cast(:productId as bigint)
+              and least(from_unit_id, to_unit_id) = :low
+              and greatest(from_unit_id, to_unit_id) = :high
+            union all
+            select * from unit_conversions
+            where cast(:productId as bigint) is null and product_id is null
               and least(from_unit_id, to_unit_id) = :low
               and greatest(from_unit_id, to_unit_id) = :high
             """, nativeQuery = true)

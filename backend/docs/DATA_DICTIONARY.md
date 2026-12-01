@@ -258,6 +258,8 @@ created_by bigint,
 updated_by bigint,
 product_id bigint NOT NULL,
 barcode varchar(128) NOT NULL,
+status varchar(16) NOT NULL DEFAULT 'ACTIVE',
+version bigint NOT NULL DEFAULT 0,
 CONSTRAINT pk_product_barcodes PRIMARY KEY (id),
 CONSTRAINT uq_product_barcodes_1 UNIQUE (barcode),
 CONSTRAINT fk_product_barcodes_created_by FOREIGN KEY (created_by) REFERENCES users (id),
@@ -284,6 +286,7 @@ email varchar(254),
 phone varchar(40),
 address text,
 status varchar(32) NOT NULL DEFAULT 'ACTIVE',
+version bigint NOT NULL DEFAULT 0,
 CONSTRAINT pk_suppliers PRIMARY KEY (id),
 CONSTRAINT uq_suppliers_1 UNIQUE (code),
 CONSTRAINT fk_suppliers_created_by FOREIGN KEY (created_by) REFERENCES users (id),
@@ -310,6 +313,7 @@ email varchar(254),
 phone varchar(40),
 address text,
 status varchar(32) NOT NULL DEFAULT 'ACTIVE',
+version bigint NOT NULL DEFAULT 0,
 CONSTRAINT pk_customers PRIMARY KEY (id),
 CONSTRAINT uq_customers_1 UNIQUE (code),
 CONSTRAINT fk_customers_created_by FOREIGN KEY (created_by) REFERENCES users (id),
@@ -918,3 +922,7 @@ CONSTRAINT ck_stock_reservations_3 CHECK (quantity <> 'NaN'::numeric)
 ```
 
 Index bổ sung trên `(status,expires_at)`, `(stock_balance_id)`, `(sales_order_item_id)`, `(created_by)`, `(updated_by)`, `(product_id)`.
+
+V21 checks barcode status (ACTIVE or INACTIVE) and canonical spelling. A noncanonical legacy value causes migration failure so the data conflict can be resolved explicitly.
+
+The V22 uq_suppliers_canonical_code and uq_customers_canonical_code unique expression indexes reserve trimmed, uppercased legacy and current values within each partner table.

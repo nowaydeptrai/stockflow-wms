@@ -59,3 +59,5 @@ An explicit non-null price without the matching write grant returns 403. An ordi
 | 422 | Inactive reference, invalid tracking or thresholds, or changed expiry policy |
 
 See the [catalog business rules](CATALOG_BUSINESS_RULES.md) for locking and lifecycle coordination.
+
+Product deactivation suppresses all operational barcode lookups for that product. Product reactivation restores eligibility for active barcode definitions. Administrative barcode listing includes retired definitions and inactive products. [Barcode API](API_BARCODE_MANAGEMENT.md)

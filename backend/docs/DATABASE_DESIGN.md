@@ -37,3 +37,7 @@ StockFlow dùng PostgreSQL 16 cho một công ty có nhiều kho. Persistence ch
 - Bổ sung bằng migration mới khi schema thay đổi. Trước khi chạy trên database cũ, kiểm tra lịch sử Flyway và xung đột tên. Phần kiểm thử sử dụng database PostgreSQL độc lập do Testcontainers tạo.
 
 Xem [từ điển dữ liệu](DATA_DICTIONARY.md), [ánh xạ JPA](ENTITY_MAPPING.md), [ERD](ERD.md) và [quy tắc nghiệp vụ](BUSINESS_RULES.md).
+
+V21 adds status and version to product_barcodes and checks canonical storage. Existing valid rows start ACTIVE at version 0. The global unique constraint and product foreign key index continue to serve lookup and administrative listing.
+
+V22 adds version columns to suppliers and customers and a canonical code unique index per table. It preserves existing rows, document foreign keys and application table count.

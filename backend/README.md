@@ -51,3 +51,5 @@ Chạy `.\mvnw.cmd clean verify` trong `backend` hoặc `./mvnw clean verify` tr
 - [Từ điển dữ liệu](docs/DATA_DICTIONARY.md)
 - [Ánh xạ JPA](docs/ENTITY_MAPPING.md)
 - [Quy tắc nghiệp vụ](docs/BUSINESS_RULES.md)
+
+For catalog acceptance, see [Task 4 final acceptance](docs/TASK4_FINAL_ACCEPTANCE_REPORT.md) and the [local verification instructions](postman/TASK4_README.md).
