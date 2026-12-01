@@ -1,5 +1,6 @@
 package com.nguyentandung.stockflow.wms.auth.infrastructure;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,6 +30,14 @@ public interface UserWarehouseAccessRepository extends Repository<UserWarehouseA
                 where w.id = :warehouseId and w.status = 'ACTIVE' and w.deleted_at is null)
             """, nativeQuery = true)
     boolean isActiveWarehouse(long warehouseId);
+
+    @Query(value = "select id from warehouses where id in (:ids) order by id for update", nativeQuery = true)
+    List<Long> lockWarehouses(Collection<Long> ids);
+
+    @Query(value = """
+            select id from warehouses where id in (:ids) and status = 'ACTIVE' and deleted_at is null
+            """, nativeQuery = true)
+    List<Long> findActiveWarehouseIdsIn(Collection<Long> ids);
 
     @Modifying
     @Query(value = """

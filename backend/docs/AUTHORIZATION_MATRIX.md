@@ -92,3 +92,9 @@ The integration suite compares every permission and grant above with a freshly m
 Barcode list and operational lookup use PRODUCT_READ. Registration, PUT identity verification, retirement and reactivation use PRODUCT_UPDATE. Barcode access is company-wide. [Barcode API](API_BARCODE_MANAGEMENT.md)
 
 Partner reads and writes enforce separate SUPPLIER_READ, SUPPLIER_MANAGE, CUSTOMER_READ and CUSTOMER_MANAGE grants. ADMIN can manage both resources. WAREHOUSE_MANAGER and ACCOUNTANT can read both resources. [Partner API](API_PARTNER_MANAGEMENT.md)
+
+Warehouse administration uses WAREHOUSE_MANAGE and WAREHOUSE_ACCESS_GLOBAL for creation and status transitions. Active metadata edits allow scoped managers, and inactive metadata requires global scope. Warehouse reads require WAREHOUSE_READ and apply assignment visibility in the database unless the caller holds explicit global scope. Task 3 operational scope remains active-only. [Warehouse API](API_WAREHOUSE_MANAGEMENT.md)
+
+Location list and detail use LOCATION_READ and warehouse visibility. Mutations use LOCATION_MANAGE and an active visible parent. Nested detail and mutations verify stored ownership, while the page query applies scope before counting. [Location API](API_LOCATION_MANAGEMENT.md)
+
+The Phase 5.3 endpoint-level review records the existing scoped read/write policy, effective grants and same-bearer revocation guarantees. [Warehouse authorization security report](WAREHOUSE_AUTHORIZATION_SECURITY_REPORT.md)

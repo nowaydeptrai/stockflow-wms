@@ -42,7 +42,7 @@ public class WarehouseAccessService {
         return new WarehouseScope(global, assignments.findActiveWarehouseIds(userId, global));
     }
 
-    static SessionPrincipal currentPrincipal() {
+    public static SessionPrincipal currentPrincipal() {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()
                 || !(authentication.getPrincipal() instanceof SessionPrincipal principal)) {

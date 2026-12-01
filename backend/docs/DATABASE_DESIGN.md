@@ -41,3 +41,7 @@ Xem [từ điển dữ liệu](DATA_DICTIONARY.md), [ánh xạ JPA](ENTITY_MAPPI
 V21 adds status and version to product_barcodes and checks canonical storage. Existing valid rows start ACTIVE at version 0. The global unique constraint and product foreign key index continue to serve lookup and administrative listing.
 
 V22 adds version columns to suppliers and customers and a canonical code unique index per table. It preserves existing rows, document foreign keys and application table count.
+
+V23 adds warehouse optimistic version (default 0) and uq_warehouses_canonical_code. The expression index reserves trimmed, uppercased codes while preserving legacy rows and the existing warehouse FKs.
+
+V24 adds location optimistic version (default 0) and uq_locations_canonical_code per warehouse. It preserves the existing warehouse ownership and composite FK targets.

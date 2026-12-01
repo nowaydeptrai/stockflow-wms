@@ -1,5 +1,7 @@
 package com.nguyentandung.stockflow.wms.auth.application;
 
+import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import com.nguyentandung.stockflow.wms.auth.domain.UserWarehouseAccessId;
 import com.nguyentandung.stockflow.wms.auth.infrastructure.UserRepository;
@@ -31,8 +33,11 @@ public class WarehouseAssignmentService {
     @Transactional
     public void assign(long userId, long warehouseId) {
         long actorId = requireAdministrator(userId);
-        if (!assignments.isActiveWarehouse(warehouseId)
-                || users.lockById(userId).filter(user -> user.getDeletedAt() == null).isEmpty()) {
+        if (users.lockById(userId).filter(user -> user.getDeletedAt() == null).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        assignments.lockWarehouses(List.of(warehouseId));
+        if (!assignments.isActiveWarehouse(warehouseId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         if (assignments.assign(userId, warehouseId, actorId) == 0) {
@@ -45,6 +50,7 @@ public class WarehouseAssignmentService {
     public void remove(long userId, long warehouseId) {
         long actorId = requireAdministrator(userId);
         users.lockById(userId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        assignments.lockWarehouses(List.of(warehouseId));
         if (assignments.remove(new UserWarehouseAccessId(userId, warehouseId)) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
@@ -56,23 +62,28 @@ public class WarehouseAssignmentService {
         long actorId = requireAdministrator(userId);
         users.lockById(userId).filter(user -> user.getDeletedAt() == null)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (!Set.copyOf(assignments.findActiveWarehouseIds(actorId, true)).containsAll(requested)) {
+        var existing = Set.copyOf(assignments.findAssignments(userId).stream().map(a -> a.getId().warehouseId()).toList());
+        var affected = new HashSet<>(existing);
+        affected.addAll(requested);
+        if (!affected.isEmpty()) {
+            assignments.lockWarehouses(affected);
+        }
+        var additions = new HashSet<>(requested);
+        additions.removeAll(existing);
+        if (!additions.isEmpty() && assignments.findActiveWarehouseIdsIn(additions).size() != additions.size()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Warehouse is unavailable");
         }
-        var existing = Set.copyOf(assignments.findAssignments(userId).stream().map(a -> a.getId().warehouseId()).toList());
         for (long id : existing) {
             if (!requested.contains(id)) {
                 assignments.remove(new UserWarehouseAccessId(userId, id));
                 audit.recordWarehouseAccess(actorId, userId, id, "AUTH_WAREHOUSE_ACCESS_REMOVED");
             }
         }
-        for (long id : requested) {
-            if (!existing.contains(id)) {
-                if (assignments.assign(userId, id, actorId) == 0) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT);
-                }
-                audit.recordWarehouseAccess(actorId, userId, id, "AUTH_WAREHOUSE_ACCESS_ASSIGNED");
+        for (long id : additions) {
+            if (assignments.assign(userId, id, actorId) == 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
             }
+            audit.recordWarehouseAccess(actorId, userId, id, "AUTH_WAREHOUSE_ACCESS_ASSIGNED");
         }
     }
 

@@ -25,3 +25,7 @@ Nền tảng hỗ trợ ADMIN, WAREHOUSE_MANAGER, STOREKEEPER, WAREHOUSE_STAFF, 
 Audit chỉ thêm và chứa JSONB trước/sau có kiểm soát. Loại bỏ bí mật khỏi payload audit. Attachment lưu metadata và khóa object storage. Giải quyết ủy quyền tệp và tham chiếu đa hình ở service. Production cần tách quyền chạy migration khỏi runtime, giới hạn thao tác DDL và TRUNCATE.
 
 Hệ thống có một công ty và nhiều kho. Đa tenant sẽ cần thay đổi khóa duy nhất, FK liên miền, phân quyền, document sequence và chiến lược chuyển dữ liệu hiện có.
+
+Warehouse deactivation gates operational scope without cascading changes to locations or dormant assignments. Stock, active reservations or open documents block the transition. [Warehouse rules](WAREHOUSE_BUSINESS_RULES.md)
+
+Location retirement checks balances, active reservations and open document lines at the actual location. Parent warehouse lifecycle gates operational access and preserves the location's own state. [Location API](API_LOCATION_MANAGEMENT.md)

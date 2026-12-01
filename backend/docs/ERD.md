@@ -224,3 +224,7 @@ erDiagram
 V21 adds lifecycle status and optimistic version to PRODUCT_BARCODES.
 
 V22 adds optimistic version columns to SUPPLIERS and CUSTOMERS. Purchase orders and goods receipts retain supplier references. Sales orders and goods issues retain customer references.
+
+V23 adds the warehouses optimistic version and canonical code unique index. Warehouse relationships and composite location ownership keys remain in place.
+
+V24 versions locations and indexes canonical location codes by warehouse. Warehouse ownership and composite references are preserved.

@@ -338,6 +338,7 @@ code varchar(60) NOT NULL,
 name varchar(160) NOT NULL,
 address text,
 status varchar(32) NOT NULL DEFAULT 'ACTIVE',
+version bigint NOT NULL DEFAULT 0,
 CONSTRAINT pk_warehouses PRIMARY KEY (id),
 CONSTRAINT uq_warehouses_1 UNIQUE (code),
 CONSTRAINT fk_warehouses_created_by FOREIGN KEY (created_by) REFERENCES users (id),
@@ -362,6 +363,7 @@ warehouse_id bigint NOT NULL,
 code varchar(60) NOT NULL,
 name varchar(160) NOT NULL,
 status varchar(32) NOT NULL DEFAULT 'ACTIVE',
+version bigint NOT NULL DEFAULT 0,
 CONSTRAINT pk_locations PRIMARY KEY (id),
 CONSTRAINT uq_locations_1 UNIQUE (warehouse_id, code),
 CONSTRAINT uq_locations_2 UNIQUE (id, warehouse_id),
@@ -926,3 +928,7 @@ Index bổ sung trên `(status,expires_at)`, `(stock_balance_id)`, `(sales_order
 V21 checks barcode status (ACTIVE or INACTIVE) and canonical spelling. A noncanonical legacy value causes migration failure so the data conflict can be resolved explicitly.
 
 The V22 uq_suppliers_canonical_code and uq_customers_canonical_code unique expression indexes reserve trimmed, uppercased legacy and current values within each partner table.
+
+V23 adds uq_warehouses_canonical_code over the trimmed, ASCII case-folded warehouse code. Soft-deleted rows participate in uniqueness.
+
+V24 adds uq_locations_canonical_code for the owning warehouse and trimmed, ASCII case-folded location code. Retired and soft-deleted rows participate in the reservation.
