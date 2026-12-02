@@ -6,6 +6,7 @@ import com.nguyentandung.stockflow.wms.catalog.infrastructure.ProductRepository;
 import com.nguyentandung.stockflow.wms.inventory.domain.Batch;
 import com.nguyentandung.stockflow.wms.inventory.domain.BatchRules;
 import com.nguyentandung.stockflow.wms.inventory.infrastructure.BatchRepository;
+import com.nguyentandung.stockflow.wms.inventory.infrastructure.StockPostingRepository;
 import com.nguyentandung.stockflow.wms.shared.exception.BusinessException;
 import com.nguyentandung.stockflow.wms.shared.exception.ResourceNotFoundException;
 import com.nguyentandung.stockflow.wms.shared.persistence.MasterStatus;
@@ -21,6 +22,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -30,27 +32,33 @@ public class BatchRegistrationService {
     private final BatchRepository batches;
     private final EntityManager entities;
     private final SecurityAudit audit;
+    private final StockPostingRepository coordination;
 
     BatchRegistrationService(WarehouseAccessService access, ProductRepository products, BatchRepository batches,
-                             EntityManager entities, SecurityAudit audit) {
+                             EntityManager entities, SecurityAudit audit, StockPostingRepository coordination) {
         this.access = access;
         this.products = products;
         this.batches = batches;
         this.entities = entities;
         this.audit = audit;
+        this.coordination = coordination;
     }
 
-    /** Call at the batch stage of a READ COMMITTED transaction, before warehouse and balance locks. */
+    /** Call before acquiring product, warehouse and document locks. */
     @PreAuthorize("hasAuthority('BATCH_MANAGE')")
     @Transactional(propagation = Propagation.MANDATORY)
     public long resolveOrRegister(long warehouseId, long productId, String number,
                                   LocalDate manufacturedOn, LocalDate expiresOn) {
+        if (TransactionSynchronizationManager.isCurrentTransactionReadOnly() || !coordination.isReadCommitted()) {
+            throw new IllegalStateException("Batch registration requires a writable READ COMMITTED transaction");
+        }
         if (!BatchRules.validNumber(number) || !supportedDate(manufacturedOn) || !supportedDate(expiresOn)) {
             throw new BusinessException("Invalid batch number or date");
         }
         access.requireAccess(warehouseId);
         long actorId = WarehouseAccessService.currentPrincipal().userId();
         User actor = entities.find(User.class, actorId, LockModeType.PESSIMISTIC_READ);
+        coordination.lockUnits();
         var product = products.findForUpdate(productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
         entities.refresh(product);

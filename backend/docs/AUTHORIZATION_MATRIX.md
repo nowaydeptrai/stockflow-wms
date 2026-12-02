@@ -102,3 +102,17 @@ The Phase 5.3 endpoint-level review records the existing scoped read/write polic
 Inventory balance list, detail and availability require `INVENTORY_READ` and active warehouse scope. Stored ownership controls detail visibility and filter validation. Counts and sums only use scoped balances. All three routes omit financial data regardless of role. [Inventory balance and availability API](API_INVENTORY_BALANCE.md)
 
 Batch metadata list and detail require `BATCH_READ` and a persisted balance in active warehouse scope. Internal registration requires `BATCH_MANAGE` and access to its warehouse context. There is no public registration or correction route. [Batch metadata API](API_BATCH_MANAGEMENT.md)
+
+Internal stock posting requires `GOODS_RECEIPT_COMPLETE` or `GOODS_ISSUE_COMPLETE` and active warehouse scope. New postings use the existing quantity resolver under `UNIT_READ` and `PRODUCT_READ`. The public inventory routes remain quantity or metadata only. [Posting contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
+
+Internal reservation create and release require `INVENTORY_RESERVE` and `SALES_ORDER_READ`. Reservation-backed issue adds `GOODS_ISSUE_COMPLETE`. Reconciliation requires `INVENTORY_READ` and `INVENTORY_RESERVE`. Each operation checks the granted active warehouse and its persisted balance or issue coordinate. Public reservation read and mutation routes remain deferred. [Posting contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
+
+Movement list and detail require `INVENTORY_READ` and active warehouse scope. The corresponding source document read grant controls source and posting-key projection and lookup. Reservation-backed issue trace additionally requires sales-order read and reservation permission. The movement routes omit all monetary fields, including for callers with `INVENTORY_COST_READ`. [Stock movement API](API_STOCK_MOVEMENT.md)
+
+Valuation list and internal financial reconciliation require effective `INVENTORY_READ` and `INVENTORY_COST_READ` plus active warehouse scope. ADMIN and ACCOUNTANT retain their existing financial grants. Only ADMIN has seeded global warehouse scope. Catalog sale-price permission remains independent. [Inventory valuation API](API_INVENTORY_VALUATION.md)
+
+Phase 6.6 acceptance passed. Authenticated run `P66-95F0A810E685` confirmed effective administrator grants and inactive warehouse denial. Isolated PostgreSQL verified warehouse isolation and denial when the caller lacked cost access. [Phase 6.6 acceptance](TASK6_IMPLEMENTATION_REPORT.md#phase-66-inventory-valuation-and-costing)
+
+Phase 6.7 reran the permission registry, exact route inventory, same-bearer scope and role changes, and populated financial authorization cases with the existing six roles and 67 permissions. [Audit coverage](INVENTORY_SECURITY_CONCURRENCY_AUDIT.md#regression-coverage)
+
+Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).

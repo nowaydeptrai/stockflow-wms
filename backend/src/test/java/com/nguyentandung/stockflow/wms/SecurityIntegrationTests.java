@@ -206,7 +206,7 @@ class SecurityIntegrationTests {
         var handlers = mappings.getHandlerMethods().entrySet().stream()
                 .filter(entry -> entry.getKey().getPatternValues().stream().anyMatch(path -> path.startsWith("/api/v1/")))
                 .toList();
-        assertThat(handlers).hasSize(73).allSatisfy(entry -> {
+        assertThat(handlers).hasSize(76).allSatisfy(entry -> {
             Class<?> controller = entry.getValue().getBeanType();
             assertThat(controller.getPackageName()).isIn(
                     "com.nguyentandung.stockflow.wms.auth.api", "com.nguyentandung.stockflow.wms.catalog.api",
@@ -220,13 +220,14 @@ class SecurityIntegrationTests {
                 entry.getValue().getBeanType().getPackageName().endsWith(".auth.api"))).hasSize(20);
         var inventory = handlers.stream().filter(entry ->
                 entry.getValue().getBeanType().getPackageName().endsWith(".inventory.api")).toList();
-        assertThat(inventory).hasSize(5).allSatisfy(entry ->
+        assertThat(inventory).hasSize(8).allSatisfy(entry ->
                 assertThat(entry.getKey().getMethodsCondition().getMethods())
                         .containsExactly(org.springframework.web.bind.annotation.RequestMethod.GET));
         assertThat(inventory.stream().flatMap(entry -> entry.getKey().getPatternValues().stream()).toList())
                 .containsExactlyInAnyOrder("/api/v1/inventory/balances", "/api/v1/inventory/balances/{id}",
                         "/api/v1/inventory/availability", "/api/v1/inventory/batches",
-                        "/api/v1/inventory/batches/{id}");
+                        "/api/v1/inventory/batches/{id}", "/api/v1/inventory/movements",
+                        "/api/v1/inventory/movements/{id}", "/api/v1/inventory/valuations");
     }
 
     @Test

@@ -1,5 +1,9 @@
 # Inventory Core Engine readiness contract
 
+Phase 6.4 extends internal posting with full reservation consumption and source-bound creation and release. V27 protects reservation identity and immutable operation outcomes. Partial operations and expiry remain deferred. [Posting integration contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
+
+Phase 6.3 implements and tests the writer protocol for internal single-line receipts and ordinary unreserved issues. V26 adds authoritative valuation and immutable posting evidence. Transfers remain future work. [Posting integration contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
+
 Phases 6.1 and 6.2 implement scoped balance, availability and batch metadata reads. Phase 6.2 adds internal, product-locked batch registration and V25 metadata immutability. The writer coordination requirements below still apply to future inventory mutations. The persistence inventory table records the verified V24 foundation. [Inventory balance and availability API](API_INVENTORY_BALANCE.md) · [Batch metadata API](API_BATCH_MANAGEMENT.md) · [Transaction design](INVENTORY_TRANSACTION_DESIGN.md)
 
 Phase 5.4 establishes the integration contract for Task 6. The current backend implements catalog and warehouse master data, authorization, lifecycle guards and persistence constraints. The posting, allocation, reservation and valuation requirements below apply to future services.
@@ -79,3 +83,11 @@ Future inventory writers must implement and test the approved locking protocol, 
 | Ledger and valuation | Couple append-only movements with balance mutations and warehouse/SKU moving weighted average. Validate rounding, zero-stock behavior, returns and multi-warehouse valuation ordering. |
 | Inventory query APIs and authorization | Apply effective permissions and active warehouse scope before querying pages and totals. Verify field-level financial access and least-privilege reads. |
 | Integrated acceptance | Verify rollback, idempotency, retries, concurrent scope/lifecycle changes, warehouse transfers and audit consistency using isolated PostgreSQL. Verify supported authenticated workflows on the persistent development backend with dedicated fixtures. |
+
+Batch registration now takes the shared unit advisory key before the product write lock. Callers combining registration and posting must enter before product, warehouse and document locks. [Inventory audit](INVENTORY_SECURITY_CONCURRENCY_AUDIT.md)
+
+Phase 6.7 passed with 199 tests and authenticated persistent run `P67-05CC3BB2C102`. Final Task 6 integration, integrity, performance and release verification remain for Phase 6.8. [Audit report](INVENTORY_SECURITY_CONCURRENCY_AUDIT.md)
+
+Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).
+
+Task 6 passed final acceptance with authenticated run `P68-5FCBCB5E0671`. The inventory core is ready for continued development under the documented Task 7 integration contract and production-hardening requirements. [Final acceptance and evidence](TASK6_FINAL_ACCEPTANCE_REPORT.md)

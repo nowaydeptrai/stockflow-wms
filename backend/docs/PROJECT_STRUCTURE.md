@@ -254,4 +254,12 @@ LocationController delegates to LocationService and uses LocationModels for requ
 
 InventoryQueryController delegates the balance and availability routes to InventoryQueryService. InventoryQueryRepository uses JDBC quantity projections, with active warehouse scope resolved by the auth module. InventoryQueryIntegrationTests exercises the API with isolated PostgreSQL fixtures. [Inventory API](API_INVENTORY_BALANCE.md)
 
+InventoryValuationController delegates the protected valuation list to InventoryValuationQueryService. InventoryValuationQueryRepository reads the authoritative pool and supports internal reconciliation against immutable movement evidence. The posting engine continues to own valuation writes. [Inventory valuation API](API_INVENTORY_VALUATION.md)
+
 Batch metadata routes reuse the inventory query layer. BatchRegistrationService is an internal transaction participant and BatchRules contains product ownership and date rules. [Batch metadata API](API_BATCH_MANAGEMENT.md)
+
+StockPostingService uses StockPostingRepository for ordered JDBC locking and persistence, and MovingAverage for BigDecimal valuation. Its internal receipt and issue entry points join the calling transaction. [Posting integration contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
+
+StockMovementQueryController delegates historical reads to StockMovementQueryService and its JDBC projection repository. The same service offers internal quantity reconciliation. [Stock movement API](API_STOCK_MOVEMENT.md)
+
+Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).

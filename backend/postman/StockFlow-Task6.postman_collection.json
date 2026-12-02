@@ -1,0 +1,553 @@
+{
+  "info": {
+    "name": "StockFlow Task 6 Inventory",
+    "description": "Run in order against local development. Configure product_id and inactive_warehouse_id from existing development data.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Anonymous inventory",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(401); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/balances",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "Administrator login",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.unset(\"access_token\");",
+              "const username = pm.environment.get(\"admin_username\");",
+              "const password = pm.environment.get(\"admin_password\");",
+              "if (!username || !password) { throw new Error(\"Set local administrator credentials before running\"); }",
+              "pm.variables.set(\"login_body\", JSON.stringify({username, password}));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "if (pm.response.code === 200 && body.data && body.data.accessToken) { pm.collectionVariables.set(\"access_token\", body.data.accessToken); }"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/auth/login",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{login_body}}"
+        }
+      }
+    },
+    {
+      "name": "Current user",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Administrator and required effective grants\", function () { const data = pm.response.json().data; pm.expect(data.id).to.eql(20); pm.expect(data.username).to.eql(pm.environment.get(\"admin_username\")); pm.expect(data.permissions).to.include.members([\"INVENTORY_READ\",\"INVENTORY_COST_READ\",\"BATCH_READ\",\"WAREHOUSE_ACCESS_GLOBAL\"]); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/auth/me",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Balances",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Exact page and row fields\", function () {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(Object.keys(data)).to.have.members([\"content\",\"page\",\"size\",\"totalElements\",\"totalPages\"]);",
+              "  pm.expect(data.content).to.be.an(\"array\");",
+              "  data.content.forEach(row => pm.expect(Object.keys(row)).to.have.members([\"id\",\"productId\",\"baseUnitId\",\"warehouseId\",\"locationId\",\"batchId\",\"physicalQuantity\",\"reservedQuantity\",\"availableQuantity\"]));",
+              "  pm.expect(data.content.length).to.be.at.most(data.size);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/balances?page=0&size=10&sort=physicalQuantity,desc",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Availability",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Exact page and row fields\", function () {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(Object.keys(data)).to.have.members([\"content\",\"page\",\"size\",\"totalElements\",\"totalPages\"]);",
+              "  pm.expect(data.content).to.be.an(\"array\");",
+              "  data.content.forEach(row => pm.expect(Object.keys(row)).to.have.members([\"productId\",\"baseUnitId\",\"warehouseId\",\"physicalQuantity\",\"reservedQuantity\",\"availableQuantity\"]));",
+              "  pm.expect(data.content.length).to.be.at.most(data.size);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/availability?productId={{product_id}}&page=0&size=10",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Batches",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Exact page and row fields\", function () {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(Object.keys(data)).to.have.members([\"content\",\"page\",\"size\",\"totalElements\",\"totalPages\"]);",
+              "  pm.expect(data.content).to.be.an(\"array\");",
+              "  data.content.forEach(row => pm.expect(Object.keys(row)).to.have.members([\"id\",\"productId\",\"batchNumber\",\"manufacturedOn\",\"expiresOn\"]));",
+              "  pm.expect(data.content.length).to.be.at.most(data.size);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/batches?page=0&size=10&sort=batchNumber,asc",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Movements",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Exact page and row fields\", function () {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(Object.keys(data)).to.have.members([\"content\",\"page\",\"size\",\"totalElements\",\"totalPages\"]);",
+              "  pm.expect(data.content).to.be.an(\"array\");",
+              "  data.content.forEach(row => pm.expect(Object.keys(row)).to.have.members([\"id\",\"productId\",\"warehouseId\",\"locationId\",\"batchId\",\"movementType\",\"direction\",\"quantity\",\"postedAt\",\"sourceType\",\"sourceId\",\"sourceLineId\",\"postingKey\",\"conversion\",\"reservationBacked\"]));",
+              "  pm.expect(data.content.length).to.be.at.most(data.size);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/movements?productId={{product_id}}&page=0&size=10&sort=postedAt,desc",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Valuations",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(200); });",
+              "pm.test(\"Exact page and row fields\", function () {",
+              "  const data = pm.response.json().data;",
+              "  pm.expect(Object.keys(data)).to.have.members([\"content\",\"page\",\"size\",\"totalElements\",\"totalPages\"]);",
+              "  pm.expect(data.content).to.be.an(\"array\");",
+              "  data.content.forEach(row => pm.expect(Object.keys(row)).to.have.members([\"warehouseId\",\"productId\",\"physicalQuantity\",\"inventoryValue\",\"averageCost\",\"currency\"]));",
+              "  pm.expect(data.content.length).to.be.at.most(data.size);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/valuations?productId={{product_id}}&page=0&size=10",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Missing balances detail",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(404); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/balances/9223372036854775807",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Missing batches detail",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(404); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/batches/9223372036854775807",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Missing movements detail",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(404); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/movements/9223372036854775807",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Invalid page size",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(400); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/batches?size=101",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Financial balance sort denied",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(400); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/balances?sort=unitCost,asc",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Financial movement selector denied",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(400); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/movements?valueDelta=0",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Inactive warehouse valuation denied",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(403); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/valuations?warehouseId={{inactive_warehouse_id}}",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Verification session logout",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(200); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{base_url}}/api/v1/auth/logout",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Revoked bearer denied",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Expected HTTP status\", function () { pm.response.to.have.status(401); });",
+              "pm.collectionVariables.unset(\"access_token\");"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/inventory/valuations",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

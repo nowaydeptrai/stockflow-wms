@@ -88,9 +88,10 @@ class PersistenceIntegrationTests {
                     "goods_receipts", "goods_receipt_items", "sales_orders", "sales_order_items",
                     "goods_issues", "goods_issue_items", "stock_transfers", "stock_transfer_items",
                     "stock_adjustments", "stock_adjustment_items", "document_sequences", "audit_logs",
-                    "attachments", "stock_reservations", "user_warehouse_access");
+                    "attachments", "stock_reservations", "user_warehouse_access", "inventory_valuations",
+                    "stock_posting_evidence", "inventory_valuation_currency", "stock_reservation_operations");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(25);
+                .isEqualTo(27);
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1','2','3','4','5','6','7','8','9','10','11','12','13','14','15','16')",
                 Integer.class)).isEqualTo(16);

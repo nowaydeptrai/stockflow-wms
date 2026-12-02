@@ -25,6 +25,9 @@ Package gốc `com.nguyentandung.stockflow.wms`. Entity nằm trong `<module>.do
 | `batches` | `inventory.domain.Batch` | AuditableEntity with non-updatable product, number and dates. V25 protects that metadata and the ID. |
 | `stock_balances` | `inventory.domain.StockBalance` | AuditableEntity |
 | `stock_movements` | `inventory.domain.StockMovement` | CreatedEntity + @Immutable |
+| `inventory_valuation_currency` | JDBC through `StockPostingRepository` | Single pinned currency |
+| `inventory_valuations` | JDBC through `StockPostingRepository` and `InventoryValuationQueryRepository` | Warehouse/product pool. Average derived from quantity and value. |
+| `stock_posting_evidence` | JDBC through posting and inventory query repositories | Append-only movement evidence. Historical financial value is used only by protected reads. |
 | `purchase_orders` | `purchasing.domain.PurchaseOrder` | BusinessDocument |
 | `purchase_order_items` | `purchasing.domain.PurchaseOrderItem` | BaseEntity |
 | `goods_receipts` | `receiving.domain.GoodsReceipt` | BusinessDocument |

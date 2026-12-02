@@ -49,3 +49,9 @@ V24 adds location optimistic version (default 0) and uq_locations_canonical_code
 Phase 6.1 uses the existing balance identity and indexes. Availability is computed from exact physical and reserved quantities and grouped by product and warehouse. No available-quantity column or migration is needed. [Inventory API](API_INVENTORY_BALANCE.md)
 
 V25 adds `batches_protect_metadata` to prevent changes to a batch's ID, product, exact batch number, manufacturing date and expiry date. It preserves existing rows and leaves table count, foreign keys, uniqueness and indexes intact. [Batch metadata API](API_BATCH_MANAGEMENT.md)
+
+V26 adds the warehouse/product valuation pool, append-only movement-linked posting evidence and singleton currency setting. It preserves the V4 stock balance and movement keys. The migration leaves existing balances and history untouched. Positive opening stock without a reconciled value is blocked by the posting engine. [Valuation policy](INVENTORY_VALUATION_POLICY.md) · [Posting contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
+
+V27 adds `stock_reservation_operations` with a UUID primary key, a unique reservation/action pair, actor and timestamp, and an optional unique FK to consumption movement evidence. Append-only protection preserves operation outcomes. Triggers protect reservation identity, terminal history and referenced sales-line ownership. Existing records are left in place. [Posting contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
+
+Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).

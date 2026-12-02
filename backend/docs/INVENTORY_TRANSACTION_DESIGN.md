@@ -2,6 +2,36 @@
 
 The Inventory Core Engine is an internal application boundary in the existing modular monolith. Operational modules supply a verified source document and line, expected state/version, a stable operation identity and the applicable quantities, units and endpoints. The engine resolves actor and effective grants from the authenticated context, resolves the actual masters and conversion, prepares balance and reservation effects, calculates valuation, appends movements and records audit. Application-level orchestration owns one transaction. Persistence adapters execute under that transaction. Public queries use separate scoped projections.
 
+## Phase 6.3 implementation
+
+Receipt and ordinary unreserved issue join a writable READ COMMITTED caller transaction. The caller supplies a real source line and entered unit and quantity. The engine locks the actor, shares the existing unit advisory key, locks product, applicable partner and existing batch, then the warehouse and owned location. After scope revalidation, it coordinates the valuation key under the warehouse lock, locks the source header and line, resolves replay, and locks or initializes the balance. Database-generated IDs and uniqueness backstop creation without continuing an aborted PostgreSQL transaction.
+
+V26 persists the warehouse/product valuation pool and movement-linked immutable evidence. VND is the default configurable currency and the first successful posting pins one shared currency. A later posting reads that setting and never acquires a global serialization lock in steady state. Receipts use the strictly positive base-unit cost on their confirmed line. Proportional issues use authoritative pool value and quantity with 12-decimal HALF_UP rounding. Full depletion consumes exact remaining value and resets the derived average. Six-decimal ledger costs are historical snapshots. The physical write, valuation update, movement, conversion and replay evidence and audit commit together. No posting endpoint or reservation transition is exposed. [Posting contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
+
+## Phase 6.4 implementation
+
+Create and release join writable READ COMMITTED transactions. They lock actor, product, batch when applicable, warehouse, location, sales-order header and line, balance, then reservation when present. They recheck warehouse scope under lock. They do not use the unit coordination or valuation pool because their inputs are base-unit quantities and they only change reserved stock. A caller-generated UUID identifies each operation. The append-only operation row and reservation state commit together with the quantity and audit. A conflicting unique key rejects and rolls back the losing transaction.
+
+Reservation-backed issue follows the posting lock order. It locks the sales-order header and line ahead of the issue header and line, then locks the balance and the reservation. It validates the issue's persisted sales-order linkage, complete quantity and current reservation state. One balance update reduces physical and reserved together before the existing valuation, movement and evidence steps. The FULFILLED transition, immutable reservation operation link and audit participate in the same transaction. Ordinary issue replays cannot claim a reservation-backed movement.
+
+## Phase 6.5 read transactions
+
+Ledger counts and page rows read under one read-only REPEATABLE READ transaction per request. Another page request may see later commits. After selecting the scoped page, the projection reads immutable conversion evidence and the unique reservation consumption movement link with left joins. It does not load managed entities or select monetary columns.
+
+Internal reconciliation requires `INVENTORY_READ`, `INVENTORY_RESERVE` and current warehouse scope. A single SQL statement compares the warehouse/product sum of balance quantities with signed ledger quantity, authoritative valuation quantity and the ACTIVE reservation quantities per balance. The caller must verify one complete opening position for the whole ledger and supply its quantity. Unknown opening or legacy movements without evidence yield insufficient history unless an independently detectable discrepancy already exists. An absent valuation pool on positive stock also yields insufficient history; a known mismatch yields a discrepancy. The result does not repair data or value money. [Stock movement API](API_STOCK_MOVEMENT.md)
+
+Phase 6.4 isolated PostgreSQL tests verified duplicate commands waiting for the first transaction, release competing with consumption, reservation creation competing with ordinary issue, and caller rollback. V27 operation evidence is append-only in `stock_reservation_operations`. Authenticated run `P64-1A3C069C32C3` verified persistent read compatibility without inventory changes. [Phase 6.4 acceptance evidence](TASK6_IMPLEMENTATION_REPORT.md)
+
+## Phase 6.6 valuation reads
+
+An active warehouse scope is resolved within the read-only REPEATABLE READ transaction. Financial list counts and rows share that snapshot. Internal reconciliation reads physical quantity, authoritative quantity and value, ledger quantity and signed value evidence in one SQL statement. The caller supplies an independently verified opening quantity and value for the entire ledger in the pinned currency. An observable discrepancy takes precedence over incomplete evidence. Missing opening, missing pool or legacy movement evidence prevents a reconciled verdict. Queries take no writer locks and perform no corrections. [Inventory valuation API](API_INVENTORY_VALUATION.md)
+
+## Phase 6.7 batch coordination
+
+Batch registration now acquires the shared unit advisory key before the product write lock. It joins a writable READ COMMITTED caller transaction. A caller composing registration and posting must enter before the product, warehouse and document locks. [Audit lock map](INVENTORY_SECURITY_CONCURRENCY_AUDIT.md#lock-map)
+
+Phase 6.7 passed. Isolated PostgreSQL verified lock coordination and receipt/consumption serialization. Authenticated run `P67-05CC3BB2C102` verified read behavior and matching persistent inventory fingerprints. [Acceptance evidence](INVENTORY_SECURITY_CONCURRENCY_AUDIT.md#acceptance)
+
 ## Existing coordination
 
 | Existing path | Order and behavior |
@@ -42,3 +72,5 @@ Use `BatchRegistrationService.resolveOrRegister(warehouseId, productId, number, 
 The future writer must acquire the full ordered actor/catalog/product/partner/batch lock set before its warehouse and balance locks, coordinate bulk product order, take warehouse and location locks and recheck scope/eligibility under them before posting. Product-only registration needs neither category nor unit coordination. Use the applicable advisory locks first whenever posting depends on catalog/units. The supplied warehouse is an authorization context, not batch ownership. Receiving and other modules must still enforce their document permission and validate owned active endpoints. Keep new registration authority tied to an approved workflow.
 
 For persisted batch IDs, use `BatchRules.validateForProduct(product, batch)` with protected current masters to check required presence, null for untracked product, matching ownership and stored dates. `BatchRules.expiryRelation(expiresOn, businessDate)` compares explicit date-only values without an operational cutoff. Supply an approved clock/calendar and operation-specific policy before allowing ordinary issue/allocation, returns or expired-stock resolution. Prove that later posting rolls back an implicitly registered batch and its audit along with balance, ledger and valuation on failure. Include multi-product lock schedules, concurrent identity repeats and lifecycle changes in posting verification.
+
+Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).

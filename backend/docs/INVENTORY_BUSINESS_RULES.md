@@ -25,21 +25,31 @@ Use the existing conversion rules with a product-specific definition taking prec
 
 ## Reservation transitions
 
-The existing status constraint admits `ACTIVE`, `RELEASED`, `FULFILLED` and `EXPIRED`. The proposed service supports whole-reservation transitions using the existing model.
+The existing status constraint admits `ACTIVE`, `RELEASED`, `FULFILLED` and `EXPIRED`. Phase 6.4 supports whole-reservation transitions using the existing model. Partial transitions, automatic and manual expiration, and consumption of legacy timed reservations are deferred.
 
 | Transition | Effect |
 | --- | --- |
 | Create → ACTIVE | Validate source sales-order item and balance coordinate. Require enough available quantity and increase reserved by the reservation quantity. |
 | ACTIVE → RELEASED | Validate current source eligibility and authorization, decrease reserved once, and retain the original quantity and row. |
-| ACTIVE → EXPIRED | An explicit transaction verifies a due `expires_at`, decreases reserved once and leaves physical and valuation unchanged. A due timestamp alone changes no quantity or status. |
+| ACTIVE → EXPIRED | Reserved for an approved future expiry workflow. A due timestamp alone changes no quantity or status. |
 | ACTIVE → FULFILLED | An authorized issue for the same source and coordinate decreases physical and reserved, appends its ledger entry and updates valuation atomically. |
 
-Terminal states have no outgoing transitions in the proposed service. Serialize release, expiry and fulfillment through balance and reservation locks. The reconciliation invariant is balance reserved quantity equals the sum of ACTIVE reservation quantities, including due rows pending explicit processing. Compare read-only and report discrepancies. Confirm expiry-versus-consumption precedence, source-document lifecycle, duplicate reservation intent and whether partial operations or automatic expiry are required. The schema has one quantity and no remaining-quantity or action history model. Partial flows require a durable representation before support.
+Terminal states have no outgoing transitions. The retained quantity is the original commitment. Remaining quantity equals that number while ACTIVE and zero after a terminal transition. A confirmed sales-order line can reserve only within both availability and the line quantity less active and fulfilled reservations. Release can resolve commitments on inactive products or locations within an authorized active warehouse and can use a cancelled source. Creation and consumption reject dated batches pending operational expiry rules. Read-only reconciliation compares stored reserved quantity to the sum of ACTIVE reservations, including due rows. Mutations reject mismatches and perform no repairs.
+
+Phase 6.4 acceptance passed. Isolated PostgreSQL exercised creation, full release, full consumption, replay and quantity reconciliation. Authenticated V27 run `P64-1A3C069C32C3` verified persistent reads and unchanged inventory fingerprints. Operational batch expiry boundaries and near-expiry rules still require approval. [Phase 6.4 acceptance evidence](TASK6_IMPLEMENTATION_REPORT.md)
 
 ## Ledger, errors and audit
 
 `stock_movements` is the append-only ledger. RECEIPT and TRANSFER_IN are positive, ISSUE and TRANSFER_OUT negative and ADJUSTMENT nonzero with direction determined by sign. A supported movement requires a verified document and line, stable posting identity, authenticated actor, canonical quantity and applicable historical cost. Preserve foreign-key references and completed source documents. Corrections require approved compensating postings. A current-master rename or conversion edit must never rewrite the recorded facts of a posting.
 
+Phase 6.3 supports confirmed receipt and ordinary unreserved issue lines through the internal writer. Date-bearing batches require an approved operational expiry policy before a new posting. Receipts use strictly positive base-unit cost. Issues use the warehouse valuation pool and leave reserved quantity unchanged. [Posting integration contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
+
+Phase 6.5 reads one row per economic movement in active warehouse scope. Inactive product and location references remain visible in that scope. A reservation-backed issue contributes its signed physical quantity once. Legacy conversion fields stay unknown when evidence is absent. [Stock movement API](API_STOCK_MOVEMENT.md)
+
 Use the existing error envelope and business exception mapping. Reject invalid input, cross-scope requests, insufficient available stock, stale workflow state and conflicting retries without committing business effects. Audit successful changes in the same transaction with actor, source and affected identities. Control or omit sensitive cost data in audit payloads.
 
 Acceptance requires isolated PostgreSQL coverage of null and tracked coordinates, quantity limits, inactive masters, batch dates and immutability, terminal reservation races, reconciliation, conversion history and immutable ledger evidence.
+
+Phase 6.7 verified that receipt and full reservation consumption serialize against the shared warehouse/product pool, and that replay repeats neither the stock effect nor the audit. [Inventory audit](INVENTORY_SECURITY_CONCURRENCY_AUDIT.md)
+
+Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).

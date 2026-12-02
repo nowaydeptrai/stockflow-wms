@@ -14,3 +14,5 @@ Use zero-based `page` (default 0) and `size` 1–100 (default 20). Sort accepts 
 Invalid, unknown or repeated parameters return 400. Missing or invalid bearer returns 401. Missing permission or an explicit warehouse outside active scope returns 403. Hidden and nonexistent batch IDs return the same 404. A well-formed product filter without visible matches yields an empty page. Read operations generate no business-change audit. There are no public batch mutation routes.
 
 Date sorting exposes stored expiration metadata. Expiry range filters, near-expiry windows and claims about allocatability depend on an approved business calendar and expiry boundary. Phase 6.1 arithmetic availability remains physical minus reserved.
+
+Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).

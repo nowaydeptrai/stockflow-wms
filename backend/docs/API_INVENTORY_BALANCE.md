@@ -33,3 +33,5 @@ An existing zero balance returns a row with zero quantities. A valid product wit
 | 404 | Missing product, or missing or hidden balance, location or batch |
 
 Cost, price, value and cost-related sort/filter inputs are outside the quantity contract for every role. The SQL projects quantities and coordinates only. Reads produce no business-change audits, balance rows, reservations or movements. Assignment and effective grant changes apply to subsequent requests using the same token. Each admitted query uses one consistent database snapshot.
+
+Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).
