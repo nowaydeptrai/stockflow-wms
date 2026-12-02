@@ -6,7 +6,7 @@ import time
 import uuid
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[3]
 NAME = "stockflow-phase54-plans-" + uuid.uuid4().hex[:10]
 REPOS = ROOT / "src/main/java/com/nguyentandung/stockflow/wms/warehouse/infrastructure"
 SEED = """
@@ -79,7 +79,7 @@ def main():
                     raise RuntimeError(f"Unexpected result for {resource} {label}")
                 plan = json.loads(sql(f"EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {query};"))[0]
                 results[f"{resource} {label}"] = {"id": row_id, "result": expected, "plan": plan}
-        report = ROOT / "logs/task5-phase54-dependency-plans.json"
+        report = ROOT / "logs/benchmark-phase54.json"
         report.parent.mkdir(exist_ok=True)
         report.write_text(json.dumps({"postgres": sql("show server_version;").strip(),
             "counts": sql("select (select count(*) from warehouses),(select count(*) from locations),"

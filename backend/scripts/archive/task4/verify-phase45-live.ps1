@@ -11,7 +11,8 @@ $client.BaseAddress = [uri]'http://127.0.0.1:8080'
 $client.Timeout = [TimeSpan]::FromSeconds(15)
 
 $run = 'P45-' + [guid]::NewGuid().ToString('N').Substring(0, 12).ToUpperInvariant()
-$logDirectory = Join-Path $PSScriptRoot 'logs'
+$backendRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
+$logDirectory = Join-Path $backendRoot 'logs'
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 $log = Join-Path $logDirectory "task4-phase45-live-$run.log"
 $api = '/api/v1'

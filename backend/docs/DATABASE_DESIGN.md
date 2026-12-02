@@ -45,3 +45,7 @@ V22 adds version columns to suppliers and customers and a canonical code unique 
 V23 adds warehouse optimistic version (default 0) and uq_warehouses_canonical_code. The expression index reserves trimmed, uppercased codes while preserving legacy rows and the existing warehouse FKs.
 
 V24 adds location optimistic version (default 0) and uq_locations_canonical_code per warehouse. It preserves the existing warehouse ownership and composite FK targets.
+
+Phase 6.1 uses the existing balance identity and indexes. Availability is computed from exact physical and reserved quantities and grouped by product and warehouse. No available-quantity column or migration is needed. [Inventory API](API_INVENTORY_BALANCE.md)
+
+V25 adds `batches_protect_metadata` to prevent changes to a batch's ID, product, exact batch number, manufacturing date and expiry date. It preserves existing rows and leaves table count, foreign keys, uniqueness and indexes intact. [Batch metadata API](API_BATCH_MANAGEMENT.md)

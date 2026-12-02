@@ -7,3 +7,9 @@ Run folders 00 through 12 in order with one iteration and no request data file. 
 If interrupted, keep the local run state and identify the fixtures by the recorded `W55P-` run identifier. Verify each recorded ID and code before any cleanup write. Clear the fixture users' warehouse assignments and revoke their verification sessions. Deactivate those users. Read each fixture warehouse and location to obtain current versions. If a fixture parent is already inactive and a child still needs cleanup, reactivate the fixture parent, retire the child, then retire the parent. Logout the administrator session used for this run and verify its old bearer returns 401. Clear the local password and tokens. Use fresh authentication if the original session has expired. Preserve assignments and sessions belonging to unrelated users or runs.
 
 Expected results and the distinction between HTTP assertions and PostgreSQL assertions are in [TASK5_TEST_SCENARIOS.md](TASK5_TEST_SCENARIOS.md).
+
+Run the independent PowerShell verifier from the repository root when PostgreSQL audit and cleanup checks are required.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\verification\verify-task5-live.ps1
+```

@@ -10,35 +10,32 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
 import lombok.Getter;
-import lombok.Setter;
 
 @Getter
 @Entity
 @Table(name = "batches")
 public class Batch extends AuditableEntity {
 
-    @Setter
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "product_id", nullable = false)
+    @JoinColumn(name = "product_id", nullable = false, updatable = false)
     private Product product;
 
-    @Setter
-    @Column(name = "batch_number", nullable = false, length = 100)
+    @Column(name = "batch_number", nullable = false, length = 100, updatable = false)
     private String batchNumber;
 
-    @Setter
-    @Column(name = "manufactured_on")
+    @Column(name = "manufactured_on", updatable = false)
     private LocalDate manufacturedOn;
 
-    @Setter
-    @Column(name = "expires_on")
+    @Column(name = "expires_on", updatable = false)
     private LocalDate expiresOn;
 
     protected Batch() {
     }
 
-    public Batch(Product product, String batchNumber) {
+    public Batch(Product product, String batchNumber, LocalDate manufacturedOn, LocalDate expiresOn) {
         this.product = product;
         this.batchNumber = batchNumber;
+        this.manufacturedOn = manufacturedOn;
+        this.expiresOn = expiresOn;
     }
 }

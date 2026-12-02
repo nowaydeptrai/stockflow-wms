@@ -206,11 +206,11 @@ class SecurityIntegrationTests {
         var handlers = mappings.getHandlerMethods().entrySet().stream()
                 .filter(entry -> entry.getKey().getPatternValues().stream().anyMatch(path -> path.startsWith("/api/v1/")))
                 .toList();
-        assertThat(handlers).hasSize(68).allSatisfy(entry -> {
+        assertThat(handlers).hasSize(73).allSatisfy(entry -> {
             Class<?> controller = entry.getValue().getBeanType();
             assertThat(controller.getPackageName()).isIn(
                     "com.nguyentandung.stockflow.wms.auth.api", "com.nguyentandung.stockflow.wms.catalog.api",
-                    "com.nguyentandung.stockflow.wms.warehouse.api");
+                    "com.nguyentandung.stockflow.wms.warehouse.api", "com.nguyentandung.stockflow.wms.inventory.api");
             assertThat(Arrays.stream(controller.getDeclaredFields()).map(Field::getType).toList())
                     .noneMatch(type -> type.getPackageName().contains(".infrastructure")
                             || type.getName().startsWith("org.springframework.jdbc")
@@ -218,6 +218,15 @@ class SecurityIntegrationTests {
         });
         assertThat(handlers.stream().filter(entry ->
                 entry.getValue().getBeanType().getPackageName().endsWith(".auth.api"))).hasSize(20);
+        var inventory = handlers.stream().filter(entry ->
+                entry.getValue().getBeanType().getPackageName().endsWith(".inventory.api")).toList();
+        assertThat(inventory).hasSize(5).allSatisfy(entry ->
+                assertThat(entry.getKey().getMethodsCondition().getMethods())
+                        .containsExactly(org.springframework.web.bind.annotation.RequestMethod.GET));
+        assertThat(inventory.stream().flatMap(entry -> entry.getKey().getPatternValues().stream()).toList())
+                .containsExactlyInAnyOrder("/api/v1/inventory/balances", "/api/v1/inventory/balances/{id}",
+                        "/api/v1/inventory/availability", "/api/v1/inventory/batches",
+                        "/api/v1/inventory/batches/{id}");
     }
 
     @Test

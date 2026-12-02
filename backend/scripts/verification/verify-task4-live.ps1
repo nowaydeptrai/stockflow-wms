@@ -17,7 +17,8 @@ $values = @{
     barcode_value=$barcode; barcode_query=[uri]::EscapeDataString($barcode)
     barcode_lower_query=[uri]::EscapeDataString($barcode.ToLowerInvariant())
 }
-$logDirectory = Join-Path $PSScriptRoot 'logs'
+$backendRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$logDirectory = Join-Path $backendRoot 'logs'
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 $log = Join-Path $logDirectory "task4-live-$run.log"
 $failed = $false
@@ -161,7 +162,7 @@ WHERE u.id=20 AND u.username='admin' AND u.status='ACTIVE' AND u.deleted_at IS N
 "@
     Assert-Check ($admins -eq '1') 'Local admin 20 active before authentication'
     $null = Invoke-Check 'Local API requires authentication' GET '/api/v1/suppliers' 401
-    $collectionPath = Join-Path $PSScriptRoot 'postman/StockFlow-Task4.postman_collection.json'
+    $collectionPath = Join-Path $backendRoot 'postman/StockFlow-Task4.postman_collection.json'
     $collection = Get-Content -LiteralPath $collectionPath -Raw | ConvertFrom-Json
     $password = Read-Host 'Password for local StockFlow administrator admin' -AsSecureString
     if ($null -eq $password) { throw 'Administrator prompt cancelled' }

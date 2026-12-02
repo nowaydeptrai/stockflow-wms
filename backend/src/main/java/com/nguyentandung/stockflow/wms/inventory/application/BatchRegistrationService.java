@@ -1,0 +1,90 @@
+package com.nguyentandung.stockflow.wms.inventory.application;
+
+import com.nguyentandung.stockflow.wms.auth.application.WarehouseAccessService;
+import com.nguyentandung.stockflow.wms.auth.domain.User;
+import com.nguyentandung.stockflow.wms.catalog.infrastructure.ProductRepository;
+import com.nguyentandung.stockflow.wms.inventory.domain.Batch;
+import com.nguyentandung.stockflow.wms.inventory.domain.BatchRules;
+import com.nguyentandung.stockflow.wms.inventory.infrastructure.BatchRepository;
+import com.nguyentandung.stockflow.wms.shared.exception.BusinessException;
+import com.nguyentandung.stockflow.wms.shared.exception.ResourceNotFoundException;
+import com.nguyentandung.stockflow.wms.shared.persistence.MasterStatus;
+import com.nguyentandung.stockflow.wms.system.application.SecurityAudit;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+public class BatchRegistrationService {
+    private final WarehouseAccessService access;
+    private final ProductRepository products;
+    private final BatchRepository batches;
+    private final EntityManager entities;
+    private final SecurityAudit audit;
+
+    BatchRegistrationService(WarehouseAccessService access, ProductRepository products, BatchRepository batches,
+                             EntityManager entities, SecurityAudit audit) {
+        this.access = access;
+        this.products = products;
+        this.batches = batches;
+        this.entities = entities;
+        this.audit = audit;
+    }
+
+    /** Call at the batch stage of a READ COMMITTED transaction, before warehouse and balance locks. */
+    @PreAuthorize("hasAuthority('BATCH_MANAGE')")
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long resolveOrRegister(long warehouseId, long productId, String number,
+                                  LocalDate manufacturedOn, LocalDate expiresOn) {
+        if (!BatchRules.validNumber(number) || !supportedDate(manufacturedOn) || !supportedDate(expiresOn)) {
+            throw new BusinessException("Invalid batch number or date");
+        }
+        access.requireAccess(warehouseId);
+        long actorId = WarehouseAccessService.currentPrincipal().userId();
+        User actor = entities.find(User.class, actorId, LockModeType.PESSIMISTIC_READ);
+        var product = products.findForUpdate(productId)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+        entities.refresh(product);
+        access.requireAccess(warehouseId);
+        if (product.getStatus() != MasterStatus.ACTIVE || product.getDeletedAt() != null || !product.isTrackBatch()) {
+            throw new BusinessException("Batch registration requires an active batch-tracked product");
+        }
+        BatchRules.validateDates(product, manufacturedOn, expiresOn);
+
+        var existing = batches.findByProduct_IdAndBatchNumber(productId, number);
+        if (existing.isPresent()) {
+            Batch batch = existing.get();
+            if (!Objects.equals(batch.getManufacturedOn(), manufacturedOn)
+                    || !Objects.equals(batch.getExpiresOn(), expiresOn)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Batch already has different dates");
+            }
+            return batch.getId();
+        }
+
+        var batch = new Batch(product, number, manufacturedOn, expiresOn);
+        batch.setCreatedBy(actor);
+        batch.setUpdatedBy(actor);
+        batches.save(batch);
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("productId", productId);
+        metadata.put("warehouseContextId", warehouseId);
+        metadata.put("batchNumber", number);
+        metadata.put("manufacturedOn", Objects.toString(manufacturedOn, null));
+        metadata.put("expiresOn", Objects.toString(expiresOn, null));
+        audit.recordAdministration(actorId, "BATCH_REGISTERED", "BATCH", batch.getId().toString(), Map.of(), metadata);
+        return batch.getId();
+    }
+
+    private static boolean supportedDate(LocalDate date) {
+        return date == null || (date.getYear() >= 1 && date.getYear() <= 9999);
+    }
+}

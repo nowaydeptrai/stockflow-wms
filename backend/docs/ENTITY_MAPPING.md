@@ -22,7 +22,7 @@ Package gốc `com.nguyentandung.stockflow.wms`. Entity nằm trong `<module>.do
 | `customers` | `catalog.domain.Customer` | SoftDeletableEntity and @Version. Code is immutable in JPA. |
 | `warehouses` | `warehouse.domain.Warehouse` | SoftDeletableEntity, @Version and an immutable code |
 | `locations` | `warehouse.domain.Location` | SoftDeletableEntity, @Version, immutable code and owner |
-| `batches` | `inventory.domain.Batch` | AuditableEntity |
+| `batches` | `inventory.domain.Batch` | AuditableEntity with non-updatable product, number and dates. V25 protects that metadata and the ID. |
 | `stock_balances` | `inventory.domain.StockBalance` | AuditableEntity |
 | `stock_movements` | `inventory.domain.StockMovement` | CreatedEntity + @Immutable |
 | `purchase_orders` | `purchasing.domain.PurchaseOrder` | BusinessDocument |

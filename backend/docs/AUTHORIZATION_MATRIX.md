@@ -98,3 +98,7 @@ Warehouse administration uses WAREHOUSE_MANAGE and WAREHOUSE_ACCESS_GLOBAL for c
 Location list and detail use LOCATION_READ and warehouse visibility. Mutations use LOCATION_MANAGE and an active visible parent. Nested detail and mutations verify stored ownership, while the page query applies scope before counting. [Location API](API_LOCATION_MANAGEMENT.md)
 
 The Phase 5.3 endpoint-level review records the existing scoped read/write policy, effective grants and same-bearer revocation guarantees. [Warehouse authorization security report](WAREHOUSE_AUTHORIZATION_SECURITY_REPORT.md)
+
+Inventory balance list, detail and availability require `INVENTORY_READ` and active warehouse scope. Stored ownership controls detail visibility and filter validation. Counts and sums only use scoped balances. All three routes omit financial data regardless of role. [Inventory balance and availability API](API_INVENTORY_BALANCE.md)
+
+Batch metadata list and detail require `BATCH_READ` and a persisted balance in active warehouse scope. Internal registration requires `BATCH_MANAGE` and access to its warehouse context. There is no public registration or correction route. [Batch metadata API](API_BATCH_MANAGEMENT.md)

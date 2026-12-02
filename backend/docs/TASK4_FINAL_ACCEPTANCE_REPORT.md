@@ -76,7 +76,7 @@ The persistent inventory has 35 application tables, 22 successful migrations, si
 
 A disposable PostgreSQL 16.16 container loaded V1 through V22 into an isolated database on Docker Desktop with 16 CPUs and approximately 31 GiB of RAM available to the engine. The development database received no benchmark data. The dataset contained 500 categories, 100 units, 10,000 products, 20,000 barcodes, 1,000 suppliers, 5,000 customers and 450 active product-specific conversions.
 
-Run `python backend/benchmark-task4.py` from the repository root with Docker and a cached postgres:16 image. Pgbench used prepared statements with 25 warm-up transactions per client per workload. Each timed transaction executed one SQL statement. Measurements include local client and database execution, excluding HTTP, authentication, Hibernate, serialization and Java tree assembly. The query shapes mirror the targeted repository operations. Paginated HTTP requests can additionally issue a count query and resolve session grants.
+Run `python backend/scripts/benchmarks/benchmark-task4.py` from the repository root with Docker and a cached postgres:16 image. Pgbench used prepared statements with 25 warm-up transactions per client per workload. Each timed transaction executed one SQL statement. Measurements include local client and database execution, excluding HTTP, authentication, Hibernate, serialization and Java tree assembly. The query shapes mirror the targeted repository operations. Paginated HTTP requests can additionally issue a count query and resolve session grants.
 
 | Query | Clients | Samples | Median ms | P95 ms | Errors |
 | --- | ---: | ---: | ---: | ---: | ---: |

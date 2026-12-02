@@ -6,7 +6,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
 IMAGE = "postgres:16"
 NAME = "stockflow-task4-bench-" + uuid.uuid4().hex[:10]
 QUERIES = {
@@ -85,7 +85,7 @@ def main():
                 timings.sort()
                 rows.append(dict(query=name, clients=clients, requests=measured, errors=0,
                                  median_ms=statistics.median(timings), p95_ms=timings[(95*measured-1)//100]))
-        report = ROOT / "logs/task4-phase46-benchmark.json"
+        report = ROOT / "logs/benchmark-task4.json"
         report.parent.mkdir(exist_ok=True)
         report.write_text(json.dumps(dict(postgres=sql("show server_version;").strip(),
             counts=sql("select (select count(*) from categories),(select count(*) from units),"

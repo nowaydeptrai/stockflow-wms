@@ -124,6 +124,11 @@ backend/
     │   │                   │       ├── UnitConversionRepository.java
     │   │                   │       └── UnitRepository.java
     │   │                   ├── inventory/
+    │   │                   │   ├── api/
+    │   │                   │   │   └── InventoryQueryController.java
+    │   │                   │   ├── application/
+    │   │                   │   │   ├── InventoryQueryModels.java
+    │   │                   │   │   └── InventoryQueryService.java
     │   │                   │   ├── domain/
     │   │                   │   │   ├── Batch.java
     │   │                   │   │   ├── MovementType.java
@@ -133,6 +138,7 @@ backend/
     │   │                   │   │   └── StockReservation.java
     │   │                   │   └── infrastructure/
     │   │                   │       ├── BatchRepository.java
+    │   │                   │       ├── InventoryQueryRepository.java
     │   │                   │       ├── StockBalanceRepository.java
     │   │                   │       ├── StockMovementRepository.java
     │   │                   │       └── StockReservationRepository.java
@@ -245,3 +251,7 @@ SupplierController and CustomerController delegate to separate SupplierService a
 WarehouseController delegates to WarehouseService and uses WarehouseModels DTOs. WarehouseRepository applies scoped queries and deactivation dependency checks. Task 3 assignment APIs remain in auth and share warehouse row coordination.
 
 LocationController delegates to LocationService and uses LocationModels for requests and responses. LocationRepository contains scoped location queries and location-level inventory/document guards.
+
+InventoryQueryController delegates the balance and availability routes to InventoryQueryService. InventoryQueryRepository uses JDBC quantity projections, with active warehouse scope resolved by the auth module. InventoryQueryIntegrationTests exercises the API with isolated PostgreSQL fixtures. [Inventory API](API_INVENTORY_BALANCE.md)
+
+Batch metadata routes reuse the inventory query layer. BatchRegistrationService is an internal transaction participant and BatchRules contains product ownership and date rules. [Batch metadata API](API_BATCH_MANAGEMENT.md)

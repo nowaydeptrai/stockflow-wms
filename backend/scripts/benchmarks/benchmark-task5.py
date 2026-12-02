@@ -1,11 +1,11 @@
-﻿"""Measure Task 5 SQL on disposable PostgreSQL with warm EXPLAIN ANALYZE samples."""
+"""Measure Task 5 SQL on disposable PostgreSQL with warm EXPLAIN ANALYZE samples."""
 import importlib.util
 import json
 import math
 import statistics
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location("phase54", Path(__file__).with_name("benchmark-phase54.py"))
+spec = importlib.util.spec_from_file_location("phase54", Path(__file__).resolve().parents[1] / "archive/task5/benchmark-phase54.py")
 phase54 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(phase54)
 
@@ -93,7 +93,7 @@ def measure():
                                        "stock_reservations", "goods_receipts", "goods_receipt_items")},
               "reservation_distribution": phase54.sql("select status,count(*) from stock_reservations group by status;").strip(),
               "results": results}
-    path = phase54.ROOT / "logs/task5-phase55-benchmark.json"
+    path = phase54.ROOT / "logs/benchmark-task5.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(path)

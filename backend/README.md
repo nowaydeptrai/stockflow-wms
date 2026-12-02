@@ -37,6 +37,17 @@ $env:SPRING_DATASOURCE_PASSWORD = Read-Host 'Database password' -MaskInput
 
 ## Build và kiểm thử
 
+Chạy các lệnh xác minh từ thư mục gốc của kho mã. Các tập lệnh xác minh trực tiếp yêu cầu mật khẩu quản trị tại lời nhắc bảo mật.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\verification\verify-task4-live.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\verification\verify-task5-live.ps1
+python -B backend/scripts/benchmarks/benchmark-task4.py
+python -B backend/scripts/benchmarks/benchmark-task5.py
+```
+
+Các benchmark dùng PostgreSQL Docker riêng biệt. Kết quả mới và nhật ký xác minh nằm trong `backend/logs/`. Các tập lệnh theo giai đoạn được lưu trong `backend/scripts/archive/task4/` và `backend/scripts/archive/task5/`.
+
 Chạy `.\mvnw.cmd clean verify` trong `backend` hoặc `./mvnw clean verify` trên Linux/macOS. Kiểm thử khởi động Spring, xác nhận quét component và chạy truy vấn trên PostgreSQL 16 qua Testcontainers. Maven chạy JVM kiểm thử ở UTC để PostgreSQL nhận mã múi giờ nhất quán.
 
 - [Kiến trúc](docs/ARCHITECTURE.md)

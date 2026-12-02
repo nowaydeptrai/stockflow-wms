@@ -27,7 +27,7 @@ An inactive parent gates operational location use but preserves each child statu
 
 ## Query assessment
 
-Run `python backend/benchmark-phase54.py` from the repository root with Docker and the cached postgres:16 image. The script loads all current migrations in a network-isolated disposable PostgreSQL instance and extracts the guard SQL directly from both repositories. It checks results on five warm executions per case, then records EXPLAIN ANALYZE with buffers. The seed has 64 warehouses, 512 locations, 10,240 balances, 5,000 active reservations and 2,000 draft receipt headers and lines. No synthetic stock was written to the persistent database.
+Run `python backend/scripts/archive/task5/benchmark-phase54.py` from the repository root with Docker and the cached postgres:16 image. The script loads all current migrations in a network-isolated disposable PostgreSQL instance and extracts the guard SQL directly from both repositories. It checks results on five warm executions per case, then records EXPLAIN ANALYZE with buffers. The seed has 64 warehouses, 512 locations, 10,240 balances, 5,000 active reservations and 2,000 draft receipt headers and lines. No synthetic stock was written to the persistent database.
 
 | Scope and case | Result | Measured PostgreSQL execution |
 | --- | --- | ---: |

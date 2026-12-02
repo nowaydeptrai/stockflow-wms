@@ -9,7 +9,7 @@ Review the runner results before exporting anything. A failed request can preven
 From the repository root:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-task4-live.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\verification\verify-task4-live.ps1
 ```
 
 The collection and template were statically checked for JSON structure, script syntax, request variables, ordering and endpoint coverage. Newman was unavailable in the development environment.

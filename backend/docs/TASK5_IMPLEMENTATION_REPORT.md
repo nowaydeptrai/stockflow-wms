@@ -87,7 +87,7 @@ The dedicated verifier uses masked administrator input, validates loopback and P
 From the repository root run:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-phase51-live.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\archive\task5\verify-phase51-live.ps1
 ```
 
 ### Changed files
@@ -121,7 +121,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-phase51
 From the repository root run:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-phase52-live.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\archive\task5\verify-phase52-live.ps1
 ```
 
 ### Changed files
@@ -141,7 +141,7 @@ Added LocationController, LocationService, LocationModels, V24, LocationIntegrat
 From the repository root run:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-phase53-live.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\archive\task5\verify-phase53-live.ps1
 ```
 
 Build evidence is in backend/logs/task5-phase53-verify.log and the live permission query is in backend/logs/task5-phase53-grants.log. The Phase 5.3 files are WarehouseAuthorizationIntegrationTests, verify-phase53-live.ps1, this report, the authorization security report and the affected policy cross-references. Existing Task 3 and Task 4 production-hardening requirements remain applicable.
@@ -169,7 +169,7 @@ The verified baseline is 157 tests with zero failures, errors or skips, ten ware
 Run the verifier from the repository root:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-phase54-live.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\archive\task5\verify-phase54-live.ps1
 ```
 
 The working branch remains main at v0.4.0 commit PRIVATE-RELEASE-LEDGER with the Task 5 work uncommitted. Phase 5.4 added WarehouseLifecycleConcurrencyTests, benchmark-phase54.py, verify-phase54-live.ps1, the lifecycle/concurrency report and the inventory readiness contract. It updated this report and related policy cross-references. Phase 5.5 remains responsible for integrated acceptance, broader performance and Postman verification. Task 6 implementation has not started.

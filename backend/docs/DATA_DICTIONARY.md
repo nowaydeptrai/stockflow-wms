@@ -402,6 +402,8 @@ CONSTRAINT fk_batches_product_id_requires_batch FOREIGN KEY (product_id, require
 
 Index bổ sung trên `(created_by)`, `(updated_by)`.
 
+V25 adds `batches_protect_metadata` to reject changes to the batch ID, product, batch number, manufacturing date and expiry date. The existing expiry validation trigger and foreign keys still apply.
+
 ## stock_balances
 
 Tồn kho, lô, sổ kho và giữ chỗ. Tồn vật lý, giữ chỗ và giá vốn bình quân.

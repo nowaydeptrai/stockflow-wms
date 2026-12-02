@@ -44,7 +44,7 @@ Every route requires a bearer session. Collection requests scope both content an
 
 ## Isolated PostgreSQL performance
 
-Run `python -B backend/benchmark-task5.py` from the repository root with Docker and the local PostgreSQL 16 image. The harness applies migration SQL to a fresh, network-disabled container. It seeds 200 warehouses, 20,000 locations, 2,000 assignments, 10,000 balances, 50,000 reservations, and 2,000 receipt headers and lines with 1,000 draft and 1,000 cancelled headers. Reservations comprise 500 ACTIVE and 49,500 RELEASED rows. The cases use exact repository SQL for lifecycle guards and equivalent predicate probes for reads, metadata, assignments and isolated dependency branches.
+Run `python -B backend/scripts/benchmarks/benchmark-task5.py` from the repository root with Docker and the local PostgreSQL 16 image. The harness applies migration SQL to a fresh, network-disabled container. It seeds 200 warehouses, 20,000 locations, 2,000 assignments, 10,000 balances, 50,000 reservations, and 2,000 receipt headers and lines with 1,000 draft and 1,000 cancelled headers. Reservations comprise 500 ACTIVE and 49,500 RELEASED rows. The cases use exact repository SQL for lifecycle guards and equivalent predicate probes for reads, metadata, assignments and isolated dependency branches.
 
 Each of 17 cases runs one result probe, five warm-ups and 40 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` samples in one connection for the warm-up and measurement. All 680 measured statements completed without error. The table reports median and nearest-rank P95 from PostgreSQL's Execution Time. The sample plans used shared buffer hits with zero shared blocks read from storage. These figures describe isolated warm SQL, with no application-service, HTTP or production capacity measurement.
 
@@ -86,7 +86,7 @@ Task 5 establishes a warehouse/location and authorization foundation for the Inv
 
 Remaining requirements include browser refresh-token security and CSRF protection, edge rate limiting, least-privilege PostgreSQL roles, administrator recovery, refresh-session retention and release artifact vulnerability scanning. Historical posting documents must preserve actual applied conversion snapshots. Packaging-unit barcode associations and flat-location extensions such as hierarchy, zones, types and capacity remain deferred.
 
-The local checkpoint is on `main` at `PRIVATE-RELEASE-LEDGER` (v0.4.0), matching the local `origin/main` reference. The index is empty. There are 17 modified and 35 untracked files, including the user brief `task5.md`, which is outside the proposed release. No Task 5 tag exists. The checkpoint is ready for review and awaits separate release authorization.
+The Task 5 release was published to GitHub `main` and verified at annotated tag `v0.5.0`, commit `PRIVATE-RELEASE-LEDGER`. The inventory below records the scope reviewed for that checkpoint. The user brief `task5.md` was excluded.
 
 | Proposed release changes | Contents |
 | --- | --- |

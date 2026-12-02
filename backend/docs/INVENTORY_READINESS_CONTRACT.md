@@ -1,5 +1,7 @@
 # Inventory Core Engine readiness contract
 
+Phases 6.1 and 6.2 implement scoped balance, availability and batch metadata reads. Phase 6.2 adds internal, product-locked batch registration and V25 metadata immutability. The writer coordination requirements below still apply to future inventory mutations. The persistence inventory table records the verified V24 foundation. [Inventory balance and availability API](API_INVENTORY_BALANCE.md) · [Batch metadata API](API_BATCH_MANAGEMENT.md) · [Transaction design](INVENTORY_TRANSACTION_DESIGN.md)
+
 Phase 5.4 establishes the integration contract for Task 6. The current backend implements catalog and warehouse master data, authorization, lifecycle guards and persistence constraints. The posting, allocation, reservation and valuation requirements below apply to future services.
 
 ## Verified persistence inventory

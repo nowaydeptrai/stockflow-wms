@@ -225,7 +225,7 @@ The final Maven clean verify run passed 125 tests with zero failures, errors or 
 From the repository root in the VS Code PowerShell terminal, run:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-phase44-live.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\archive\task4\verify-phase44-live.ps1
 ```
 
 The verifier prompts for the password of the existing local administrator and checks the authenticated identity against admin user ID 20. It uses the loopback API and the stockflow-db Docker container for read-only PostgreSQL assertions. Each run uses its own fixture prefix. The verifier checks audit rows and fixture status, deactivates its fixtures, logs out both verification sessions and checks that their bearers return 401. It records only check results and fixture IDs in backend/logs/task4-phase44-live-P44-*.log.

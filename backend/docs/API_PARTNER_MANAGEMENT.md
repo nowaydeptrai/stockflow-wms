@@ -45,7 +45,7 @@ Each edit and status change serializes on the affected row and uses the JPA vers
 From the repository root run:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-phase45-live.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\archive\task4\verify-phase45-live.ps1
 ```
 
 The script checks the loopback backend and local V22 database before prompting for the existing administrator password. It validates status and response fields, audits and cleanup. Dedicated fixture accounts and partner records are deactivated, temporary fixture roles are removed, and verification sessions are revoked. Sanitized results go to backend/logs.

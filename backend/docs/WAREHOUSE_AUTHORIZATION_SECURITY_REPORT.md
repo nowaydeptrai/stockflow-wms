@@ -79,7 +79,7 @@ Maven clean verify passed 157 tests, including all 153 baseline tests, with zero
 Run the persistent verifier from the repository root:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\verify-phase53-live.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\backend\scripts\archive\task5\verify-phase53-live.ps1
 ```
 
 Use the masked local password prompt. The verifier prints an absolute sanitized log path and run ID. It uses dedicated fixtures, validates denied-write fingerprints and audits, removes fixture assignments, revokes only its sessions and deactivates its records. The persistent run confirmed same-bearer role and assignment revocation, including absent scope after reactivation, while the automated suite independently verified direct grant removal and post-lock scope rechecks. Live fingerprints confirmed no business or audit changes from denied operations and no changes to preexisting warehouses or locations. PostgreSQL reconciled nine warehouse, five location and six assignment audit events. Manager 31 authored the two authorized scoped edits. Warehouse fixtures 20 and 21, locations 5 and 6, and users 31 and 32 were inactive. All fixture assignments and unrevoked verification refresh sessions were cleared. Final backend health was HTTP 200 UP. The accepted surface is ten warehouse/location and 48 combined endpoints, with 24 migrations, 35 tables, six system roles and 67 permissions. No production code or schema changed during the audit. [Implementation report](TASK5_IMPLEMENTATION_REPORT.md#phase-53---warehouse-authorization-integration)
