@@ -269,7 +269,7 @@ class InventoryQueryIntegrationTests {
                 .path("totalElements").asLong()).isEqualTo(1);
         expect(get(BATCHES).param("sort", "unitCost,desc"), admin, 400);
         expect(get(BATCHES).param("expiresFrom", "2020-01-01"), viewer, 400);
-        expect(post(BATCHES), admin, 405);
+        expect(post(BATCHES), admin, 400);
         jdbc.update("delete from user_warehouse_access where user_id=?", viewerId);
         expect(get(BATCHES + "/{id}", batch), viewer, 404);
         assertThat(expect(get(BATCHES), viewer, 200).path("totalElements").asLong()).isZero();

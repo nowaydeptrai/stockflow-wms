@@ -11,6 +11,7 @@ import com.nguyentandung.stockflow.wms.shared.exception.BusinessException;
 import com.nguyentandung.stockflow.wms.shared.exception.ResourceNotFoundException;
 import com.nguyentandung.stockflow.wms.shared.persistence.MasterStatus;
 import com.nguyentandung.stockflow.wms.system.application.SecurityAudit;
+import com.nguyentandung.stockflow.wms.warehouse.infrastructure.WarehouseRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
@@ -33,15 +34,30 @@ public class BatchRegistrationService {
     private final EntityManager entities;
     private final SecurityAudit audit;
     private final StockPostingRepository coordination;
+    private final WarehouseRepository warehouses;
 
     BatchRegistrationService(WarehouseAccessService access, ProductRepository products, BatchRepository batches,
-                             EntityManager entities, SecurityAudit audit, StockPostingRepository coordination) {
+                             EntityManager entities, SecurityAudit audit, StockPostingRepository coordination,
+                             WarehouseRepository warehouses) {
         this.access = access;
         this.products = products;
         this.batches = batches;
         this.entities = entities;
         this.audit = audit;
         this.coordination = coordination;
+        this.warehouses = warehouses;
+    }
+
+    @PreAuthorize("hasAuthority('BATCH_MANAGE')")
+    @Transactional
+    public long preRegister(long warehouseId, long productId, String number, LocalDate manufacturedOn,
+                            LocalDate expiresOn) {
+        long id = resolveOrRegister(warehouseId, productId, number, manufacturedOn, expiresOn);
+        var warehouse = warehouses.findForUpdate(warehouseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Warehouse not found"));
+        entities.refresh(warehouse);
+        access.requireAccess(warehouseId);
+        return id;
     }
 
     /** Call before acquiring product, warehouse and document locks. */

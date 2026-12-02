@@ -91,3 +91,7 @@ Phase 6.7 passed with 199 tests and authenticated persistent run `P67-05CC3BB2C1
 Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).
 
 Task 6 passed final acceptance with authenticated run `P68-5FCBCB5E0671`. The inventory core is ready for continued development under the documented Task 7 integration contract and production-hardening requirements. [Final acceptance and evidence](TASK6_FINAL_ACCEPTANCE_REPORT.md)
+
+Phase 7.2 uses warehouse and purchase order header locks for lifecycle coordination. Future receiving writers must share these locks in the documented inventory order, acquire the purchase order before its dependent receipt, and recheck the source state and committed evidence after waiting. Lifecycle mutations do not use the Inventory posting engine. [Receiving handoff](TASK7_IMPLEMENTATION_REPORT.md#transactions-warehouse-dependencies-and-receiving-handoff)
+
+Phase 7.3 receipt preparation shares actor, unit, ordered product, supplier, batch, warehouse, location, PO and receipt coordination as applicable. Receipt drafts and pending/confirmed headers and locations participate in existing open-document blockers. Pre-registration uses the existing BATCH_MANAGE permission and supplies only a stable ID to the authorized operator. Neither receipt preparation nor registration modifies stock. [Receipt transaction handoff](TASK7_IMPLEMENTATION_REPORT.md#phase-73--batch-pre-registration-and-goods-receipt-management)

@@ -41,6 +41,9 @@ public interface WarehouseRepository extends JpaRepository<Warehouse, Long> {
                 select 1 from stock_reservations r join stock_balances b on b.id = r.stock_balance_id
                 where b.warehouse_id = :id and r.status = 'ACTIVE'
                 union all
+                select 1 from purchase_orders where warehouse_id = :id
+                  and status in ('DRAFT', 'PENDING_APPROVAL', 'CONFIRMED')
+                union all
                 select 1 from goods_receipts where warehouse_id = :id
                   and status in ('DRAFT', 'PENDING_APPROVAL', 'CONFIRMED')
                 union all

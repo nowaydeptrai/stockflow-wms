@@ -1,4 +1,4 @@
-param([switch]$PreflightOnly, [ValidateSet('63','64','65','66','67','68')][string]$Phase = '63')
+param([switch]$PreflightOnly, [ValidateSet('63','64','65','66','67','68','71','72','73','74')][string]$Phase = '63')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -6,12 +6,22 @@ $base = 'http://127.0.0.1:8080'
 $api = '/api/v1/inventory'
 $backend = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $run = "P$Phase-" + [guid]::NewGuid().ToString('N').Substring(0, 12).ToUpperInvariant()
-$log = Join-Path $backend "logs/task6-phase$Phase-$run.log"
-$migration = if ($Phase -eq '63') { 26 } else { 27 }
-$tableCount = if ($Phase -eq '63') { 38 } else { 39 }
+$purchasing = $Phase -in @('71','72','73','74')
+$task = if ($purchasing) { 'task7' } else { 'task6' }
+$log = Join-Path $backend "logs/$task-phase$Phase-$run.log"
+$migration = if ($Phase -eq '63') { 26 } elseif ($Phase -eq '71') { 28 } elseif ($Phase -eq '72') { 29 } elseif ($Phase -eq '73') { 30 } elseif ($Phase -eq '74') { 31 } else { 27 }
+$tableCount = if ($Phase -eq '63') { 38 } elseif ($Phase -eq '74') { 40 } else { 39 }
+$permissionCount = if ($purchasing) { 69 } else { 67 }
 $inventoryTables = @('batches','stock_balances','stock_movements','stock_reservations',
                      'inventory_valuations','stock_posting_evidence','inventory_valuation_currency')
 if ($Phase -ne '63') { $inventoryTables += 'stock_reservation_operations' }
+$fingerprintTables = $inventoryTables
+if ($purchasing) {
+    $fingerprintTables += @('purchase_orders','purchase_order_items','goods_receipts','goods_receipt_items','document_sequences')
+}
+if ($Phase -eq '74') {
+    $fingerprintTables += 'goods_receipt_posting_operations'
+}
 $token = $null
 $state = $null
 $family = $null
@@ -35,10 +45,11 @@ function Db([string]$sql) {
 }
 
 function Check([string]$label, [string]$path, [int]$expected, [bool]$authenticated = $false,
-               [string]$method = 'GET', [string]$body = '') {
+               [string]$method = 'GET', [string]$body = '', [hashtable]$extraHeaders = @{}) {
     $script:step = $label
     $params = @{ Uri = $base + $path; Method = $method; TimeoutSec = 12; MaximumRedirection = 0; UseBasicParsing = $true }
-    if ($authenticated) { $params.Headers = @{ Authorization = "Bearer $token" } }
+    $params.Headers = $extraHeaders.Clone()
+    if ($authenticated) { $params.Headers.Authorization = "Bearer $token" }
     if ($body) { $params.ContentType = 'application/json'; $params.Body = $body }
     try {
         $response = Invoke-WebRequest @params
@@ -55,8 +66,8 @@ function Check([string]$label, [string]$path, [int]$expected, [bool]$authenticat
     }
 }
 
-function InventoryState {
-    foreach ($table in $inventoryTables) {
+function BusinessState {
+    foreach ($table in $fingerprintTables) {
         Db "SELECT '$table',count(*),md5(coalesce(string_agg(row_hash,'' ORDER BY row_hash),'')) FROM (SELECT md5(to_jsonb(t)::text) AS row_hash FROM $table t) s"
     }
 }
@@ -67,13 +78,28 @@ function CheckFields($row, [string[]]$fields, [string]$label) {
              (@($fields | Sort-Object) -join '|')) "$label field allowlist"
 }
 
-Record "Phase 6.$($Phase.Substring(1)) run $run"
+if ($purchasing) { Record "Phase 7.$($Phase.Substring(1)) run $run" } else { Record "Phase 6.$($Phase.Substring(1)) run $run" }
 Record "Sanitized log $log"
 try {
     Require ((Check 'Initial loopback health' '/actuator/health' 200).status -eq 'UP') 'Initial backend UP'
     $null = Check 'Anonymous inventory access' "$api/balances" 401
-    if ($Phase -in @('66','67','68')) {
+    if ($Phase -in @('66','67','68','71','72','73','74')) {
         $null = Check 'Anonymous valuation access' "$api/valuations" 401
+    }
+    if ($purchasing) {
+        $null = Check 'Anonymous purchase order access' '/api/v1/purchase-orders' 401
+    }
+    if ($Phase -in @('72','73','74')) {
+        $null = Check 'Anonymous purchase order submission denied' '/api/v1/purchase-orders/9223372036854775807/submit' 401 $false 'POST' '{"version":0}'
+    }
+    if ($Phase -in @('73','74')) {
+        $null = Check 'Anonymous goods receipt access' '/api/v1/goods-receipts' 401
+        $null = Check 'Anonymous batch registration denied' "$api/batches" 401 $false 'POST' '{"warehouseId":1,"productId":1,"batchNumber":"probe"}'
+    }
+    if ($Phase -eq '74') {
+        $postProbe = '/api/v1/goods-receipts/9223372036854775807/post'
+        $postingHeaders = @{'Idempotency-Key' = [guid]::NewGuid().ToString()}
+        $null = Check 'Anonymous posting denied' $postProbe 401 $false 'POST' '{"version":0}' $postingHeaders
     }
     $step = 'PostgreSQL identity and schema'
     $binding = @(& docker.exe port stockflow-db 5432/tcp 2>$null)
@@ -81,11 +107,11 @@ try {
     Require ((Db "SELECT current_database(),current_setting('port'),count(*),max(version::int),bool_and(success) FROM flyway_schema_history") -ceq
              "stockflow|5432|$migration|$migration|t") "Persistent stockflow V$migration with $migration successful migrations"
     Require ((Db "SELECT (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name<>'flyway_schema_history'),(SELECT count(*) FROM roles),(SELECT count(*) FROM permissions)") -ceq
-             "$tableCount|6|67") "$tableCount application tables, six roles and 67 permissions"
+             "$tableCount|6|$permissionCount") "$tableCount application tables, six roles and $permissionCount permissions"
     Require ((Db "SELECT count(*) FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN roles r ON r.id=ur.role_id WHERE u.id=20 AND u.username='admin' AND u.status='ACTIVE' AND u.deleted_at IS NULL AND r.code='ADMIN'") -ceq
              '1') 'Expected administrator ID 20'
-    $state = @(InventoryState)
-    Require ($state.Count -eq $inventoryTables.Count) "Captured $($inventoryTables.Count) inventory table fingerprints"
+    $state = @(BusinessState)
+    Require ($state.Count -eq $fingerprintTables.Count) "Captured $($fingerprintTables.Count) business table fingerprints"
     foreach ($entry in $state) { $parts = $entry -split '\|'; Record "Rows $($parts[0]) $($parts[1])" }
     if (-not $PreflightOnly) {
         $step = 'Masked administrator sign-in'
@@ -104,8 +130,64 @@ try {
         Require ($me.id -eq 20 -and $me.username -ceq 'admin' -and $me.roles -contains 'ADMIN') 'Existing administrator admin ID 20'
         Require (@('INVENTORY_READ','BATCH_READ','WAREHOUSE_ACCESS_GLOBAL','INVENTORY_COST_READ' |
             Where-Object { $me.permissions -notcontains $_ }).Count -eq 0) 'Effective inventory, batch, financial and warehouse grants'
+        if ($purchasing) {
+            $orderApi = '/api/v1/purchase-orders'
+            Require (@('PURCHASE_ORDER_READ','PURCHASE_ORDER_CREATE','PURCHASE_ORDER_UPDATE','PURCHASE_COST_READ','PURCHASE_PRICE_WRITE' |
+                Where-Object { $me.permissions -notcontains $_ }).Count -eq 0) 'Approved effective purchasing grants'
+            $purchasePage = (Check 'Authorized purchase order list' $orderApi 200 $true).data
+            CheckFields $purchasePage @('content','page','size','totalElements') 'purchase order page'
+            if ($purchasePage.content.Count -gt 0) {
+                $orderId = [long]$purchasePage.content[0].id
+                $detail = (Check 'Authorized purchase order detail' "$orderApi/$orderId" 200 $true).data
+                CheckFields $detail @('order','lines') 'purchase order detail'
+            } else {
+                Require ($purchasePage.totalElements -eq 0) 'Empty purchase order scope'
+                $null = Check 'Missing purchase order' "$orderApi/9223372036854775807" 404 $true
+            }
+            $null = Check 'Financial purchase order selector denied' "${orderApi}?sort=unitPrice,asc" 400 $true
+            $null = Check 'Invalid purchase order page size denied' "${orderApi}?size=101" 400 $true
+            if ($Phase -in @('72','73','74')) {
+                Require (@('PURCHASE_ORDER_APPROVE','PURCHASE_ORDER_CANCEL' |
+                    Where-Object { $me.permissions -notcontains $_ }).Count -eq 0) 'Effective lifecycle grants'
+                $missing = "$orderApi/9223372036854775807"
+                $null = Check 'Missing order submission' "$missing/submit" 404 $true 'POST' '{"version":0}'
+                $null = Check 'Missing order approval' "$missing/approve" 404 $true 'POST' '{"version":0}'
+                $null = Check 'Blank cancellation reason denied' "$missing/cancel" 400 $true 'POST' '{"version":0,"reason":" "}'
+                $null = Check 'Missing order cancellation' "$missing/cancel" 404 $true 'POST' '{"version":0,"reason":"Missing order verification"}'
+            }
+        }
         $product = Db 'SELECT min(id) FROM products WHERE deleted_at IS NULL'
         $inactive = Db "SELECT min(id) FROM warehouses WHERE status='INACTIVE' AND deleted_at IS NULL"
+        if ($Phase -in @('72','73','74') -and $inactive) {
+            $null = Check 'Inactive purchase order warehouse denied' "${orderApi}?warehouseId=$inactive" 403 $true
+        }
+        if ($Phase -in @('73','74')) {
+            $receiptApi = '/api/v1/goods-receipts'
+            Require (@('GOODS_RECEIPT_CREATE','GOODS_RECEIPT_READ','GOODS_RECEIPT_UPDATE','GOODS_RECEIPT_APPROVE','BATCH_MANAGE' |
+                Where-Object { $me.permissions -notcontains $_ }).Count -eq 0) 'Effective receipt and batch registration grants'
+            $receiptPage = (Check 'Authorized goods receipt list' $receiptApi 200 $true).data
+            CheckFields $receiptPage @('content','page','size','totalElements') 'goods receipt page'
+            if ($receiptPage.content.Count -gt 0) {
+                $receiptId = [long]$receiptPage.content[0].id
+                $detail = (Check 'Authorized goods receipt detail' "$receiptApi/$receiptId" 200 $true).data
+                CheckFields $detail @('receipt','lines','packagingReviewRequired') 'goods receipt detail'
+            } else {
+                Require ($receiptPage.totalElements -eq 0) 'Empty authorized goods receipt scope'
+                $null = Check 'Missing goods receipt' "$receiptApi/9223372036854775807" 404 $true
+            }
+            if ($inactive) {
+                $null = Check 'Inactive goods receipt warehouse denied' "${receiptApi}?warehouseId=$inactive" 403 $true
+            }
+            $null = Check 'Financial goods receipt selector denied' "${receiptApi}?sort=baseUnitCost,desc" 400 $true
+            $null = Check 'Invalid batch warehouse input denied' "$api/batches" 400 $true 'POST' '{"warehouseId":0,"productId":1,"batchNumber":"probe"}'
+            $null = Check 'Missing receipt source denied' $receiptApi 404 $true 'POST' '{"purchaseOrderId":9223372036854775807}'
+            if ($Phase -eq '74') {
+                Require ($me.permissions -contains 'GOODS_RECEIPT_COMPLETE') 'Effective receipt completion grant'
+                $postProbe = "$receiptApi/9223372036854775807/post"
+                $null = Check 'Missing posting UUID denied' $postProbe 400 $true 'POST' '{"version":0}'
+                $null = Check 'Missing posting receipt' $postProbe 404 $true 'POST' '{"version":0}' $postingHeaders
+            }
+        }
         $balanceFields = @('id','productId','baseUnitId','warehouseId','locationId','batchId','physicalQuantity','reservedQuantity','availableQuantity')
         $batchFields = @('id','productId','batchNumber','manufacturedOn','expiresOn')
         $availabilityFields = @('productId','baseUnitId','warehouseId','physicalQuantity','reservedQuantity','availableQuantity')
@@ -132,7 +214,7 @@ try {
                 }
             }
         }
-        $null = Check 'Inactive warehouse denied' "$api/balances?warehouseId=$inactive" 403 $true
+        if ($inactive) { $null = Check 'Inactive warehouse denied' "$api/balances?warehouseId=$inactive" 403 $true }
         $null = Check 'Invalid page size denied' "$api/batches?size=101" 400 $true
         $null = Check 'Financial balance sort denied' "$api/balances?sort=unitCost,asc" 400 $true
         $null = Check 'Financial availability filter denied' "$api/availability?productId=$product&inventoryValue=0" 400 $true
@@ -140,7 +222,7 @@ try {
         if ($Phase -ne '63') {
             $null = Check 'Public reservation mutation unavailable' "$api/reservations" 404 $true 'POST'
         }
-        if ($Phase -in @('65','66','67','68')) {
+        if ($Phase -in @('65','66','67','68','71','72','73','74')) {
             $movementPage = (Check 'Authenticated movement ledger' "$api/movements" 200 $true).data
             CheckFields $movementPage @('content','page','size','totalElements','totalPages') 'movement page'
             $movementFields = @('id','productId','warehouseId','locationId','batchId','movementType','direction',
@@ -158,12 +240,12 @@ try {
                 Require ($movementPage.totalElements -eq 0 -and $movementPage.totalPages -eq 0) 'Movement empty authorized scope'
                 $null = Check 'Authenticated missing movement detail' "$api/movements/9223372036854775807" 404 $true
             }
-            $null = Check 'Inactive warehouse movement denied' "$api/movements?warehouseId=$inactive" 403 $true
+            if ($inactive) { $null = Check 'Inactive warehouse movement denied' "$api/movements?warehouseId=$inactive" 403 $true }
             $null = Check 'Unpaired movement bound denied' "$api/movements?postedFrom=2025-01-01T00:00:00Z" 400 $true
             $null = Check 'Financial movement sort denied' "$api/movements?sort=unitCost,desc" 400 $true
             $null = Check 'Financial movement filter denied' "$api/movements?valueDelta=0" 400 $true
         }
-        if ($Phase -in @('66','67','68')) {
+        if ($Phase -in @('66','67','68','71','72','73','74')) {
             $valuation = (Check 'Authenticated valuations' "$api/valuations" 200 $true).data
             CheckFields $valuation @('content','page','size','totalElements','totalPages') 'valuation page'
             foreach ($row in $valuation.content) {
@@ -184,7 +266,7 @@ try {
                 CheckFields $scoped @('content','page','size','totalElements','totalPages') 'product valuation page'
                 Require ($scoped.content.Count -eq 0 -and $scoped.totalElements -eq 0 -and $scoped.totalPages -eq 0) 'No active warehouses returns empty valuation scope'
             }
-            $null = Check 'Inactive warehouse valuation denied' "$api/valuations?warehouseId=$inactive" 403 $true
+            if ($inactive) { $null = Check 'Inactive warehouse valuation denied' "$api/valuations?warehouseId=$inactive" 403 $true }
             $null = Check 'Unsupported valuation selector denied' "$api/valuations?sort=inventoryValue,desc" 400 $true
             $null = Check 'Invalid valuation page size denied' "$api/valuations?size=101" 400 $true
         }
@@ -197,8 +279,17 @@ try {
         try {
             $null = Check 'Verification session logout' '/api/v1/auth/logout' 200 $true 'POST'
             $null = Check 'Revoked bearer rejected' "$api/batches" 401 $true
-            if ($Phase -in @('66','67','68')) {
+            if ($Phase -in @('66','67','68','71','72','73','74')) {
                 $null = Check 'Revoked bearer denied valuation' "$api/valuations" 401 $true
+            }
+            if ($purchasing) {
+                $null = Check 'Revoked bearer denied purchase orders' '/api/v1/purchase-orders' 401 $true
+            }
+            if ($Phase -in @('73','74')) {
+                $null = Check 'Revoked bearer denied goods receipts' '/api/v1/goods-receipts' 401 $true
+            }
+            if ($Phase -eq '74') {
+                $null = Check 'Revoked bearer denied posting' $postProbe 401 $true 'POST' '{"version":0}' $postingHeaders
             }
             $step = 'Verification session family'
             Require ($family -and (Db "SELECT count(*) FILTER (WHERE revoked_at IS NOT NULL),count(*) FILTER (WHERE revoked_at IS NULL) FROM refresh_tokens WHERE user_id=20 AND family_id='$family'::uuid") -ceq
@@ -207,8 +298,8 @@ try {
         Remove-Variable token -ErrorAction SilentlyContinue
     }
     try {
-        $step = 'Inventory preservation'
-        Require ($state -and ((@(InventoryState) -join ',') -ceq ($state -join ','))) 'Persistent inventory fingerprints unchanged'
+        $step = 'Business data preservation'
+        Require ($state -and ((@(BusinessState) -join ',') -ceq ($state -join ','))) 'Persistent business fingerprints unchanged'
         Require ((Check 'Final health' '/actuator/health' 200).status -eq 'UP') 'Final backend UP'
     } catch { $result = 1; Record "FAIL $step" }
 }

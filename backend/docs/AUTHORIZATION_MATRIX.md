@@ -55,6 +55,8 @@ Role assignment grants the permissions listed below. Roles combine by union and 
 | `PURCHASE_ORDER_UPDATE` | ✓ |  |  |  |  |  |
 | `PURCHASE_ORDER_APPROVE` | ✓ |  |  |  |  |  |
 | `PURCHASE_ORDER_CANCEL` | ✓ |  |  |  |  |  |
+| `PURCHASE_COST_READ` | ✓ |  |  |  | ✓ |  |
+| `PURCHASE_PRICE_WRITE` | ✓ |  |  |  |  |  |
 | `GOODS_RECEIPT_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `GOODS_RECEIPT_CREATE` | ✓ | ✓ | ✓ | ✓ |  |  |
 | `GOODS_RECEIPT_UPDATE` | ✓ | ✓ | ✓ | ✓ |  |  |
@@ -101,7 +103,7 @@ The Phase 5.3 endpoint-level review records the existing scoped read/write polic
 
 Inventory balance list, detail and availability require `INVENTORY_READ` and active warehouse scope. Stored ownership controls detail visibility and filter validation. Counts and sums only use scoped balances. All three routes omit financial data regardless of role. [Inventory balance and availability API](API_INVENTORY_BALANCE.md)
 
-Batch metadata list and detail require `BATCH_READ` and a persisted balance in active warehouse scope. Internal registration requires `BATCH_MANAGE` and access to its warehouse context. There is no public registration or correction route. [Batch metadata API](API_BATCH_MANAGEMENT.md)
+Batch metadata list and detail require `BATCH_READ` and a persisted balance in active warehouse scope. Internal registration requires `BATCH_MANAGE` and access to its warehouse context. The standalone pre-registration POST requires BATCH_MANAGE and active authorized warehouse scope. Batch correction remains outside scope. [Batch metadata API](API_BATCH_MANAGEMENT.md)
 
 Internal stock posting requires `GOODS_RECEIPT_COMPLETE` or `GOODS_ISSUE_COMPLETE` and active warehouse scope. New postings use the existing quantity resolver under `UNIT_READ` and `PRODUCT_READ`. The public inventory routes remain quantity or metadata only. [Posting contract](INVENTORY_POSTING_INTEGRATION_CONTRACT.md)
 
@@ -116,3 +118,11 @@ Phase 6.6 acceptance passed. Authenticated run `P66-95F0A810E685` confirmed effe
 Phase 6.7 reran the permission registry, exact route inventory, same-bearer scope and role changes, and populated financial authorization cases with the existing six roles and 67 permissions. [Audit coverage](INVENTORY_SECURITY_CONCURRENCY_AUDIT.md#regression-coverage)
 
 Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).
+
+Phase 7.1 purchase order reads and writes require the matching document permission and active warehouse scope. `PURCHASE_COST_READ` controls the currency and unit-price projection. `PURCHASE_PRICE_WRITE` also covers changes to the purchase unit, product, or conversion basis that can alter the effective acquisition cost. Purchasing finance grants are independent of product pricing and Inventory valuation grants. [Purchase order API contract](TASK7_IMPLEMENTATION_REPORT.md#implemented-contract)
+
+Phase 7.2 submission uses `PURCHASE_ORDER_UPDATE` and the catalog resolver's existing `UNIT_READ` and `PRODUCT_READ`. Approval uses `PURCHASE_ORDER_APPROVE` and cancellation uses `PURCHASE_ORDER_CANCEL`. Active warehouse scope applies to all three. These grants permit the transition only. The usual PO read and purchasing cost grants control financial fields in the response. [Lifecycle API](TASK7_IMPLEMENTATION_REPORT.md#api-and-lifecycle)
+
+Phase 7.3 receipt create, read and update use the matching GOODS_RECEIPT document authority. Submission uses GOODS_RECEIPT_UPDATE, approval uses GOODS_RECEIPT_APPROVE, and cancellation uses UPDATE for draft or APPROVE for pending/confirmed. Effective active warehouse scope applies throughout. Purchasing finance read remains independent of receipt operations and Inventory valuation. [Goods Receipt API](API_GOODS_RECEIPT.md)
+
+Phase 7.4 posting and replay require both GOODS_RECEIPT_READ and GOODS_RECEIPT_COMPLETE and active warehouse scope. New posting adds the resolver's existing UNIT_READ and PRODUCT_READ requirements. Financial projections require PURCHASE_COST_READ. Original PO fulfillment in the response requires PURCHASE_ORDER_READ. No permission or role grant was added. [Posting API](API_GOODS_RECEIPT.md)

@@ -206,11 +206,12 @@ class SecurityIntegrationTests {
         var handlers = mappings.getHandlerMethods().entrySet().stream()
                 .filter(entry -> entry.getKey().getPatternValues().stream().anyMatch(path -> path.startsWith("/api/v1/")))
                 .toList();
-        assertThat(handlers).hasSize(76).allSatisfy(entry -> {
+        assertThat(handlers).hasSize(92).allSatisfy(entry -> {
             Class<?> controller = entry.getValue().getBeanType();
             assertThat(controller.getPackageName()).isIn(
                     "com.nguyentandung.stockflow.wms.auth.api", "com.nguyentandung.stockflow.wms.catalog.api",
-                    "com.nguyentandung.stockflow.wms.warehouse.api", "com.nguyentandung.stockflow.wms.inventory.api");
+                    "com.nguyentandung.stockflow.wms.warehouse.api", "com.nguyentandung.stockflow.wms.inventory.api",
+                    "com.nguyentandung.stockflow.wms.purchasing.api", "com.nguyentandung.stockflow.wms.receiving.api");
             assertThat(Arrays.stream(controller.getDeclaredFields()).map(Field::getType).toList())
                     .noneMatch(type -> type.getPackageName().contains(".infrastructure")
                             || type.getName().startsWith("org.springframework.jdbc")
@@ -219,7 +220,9 @@ class SecurityIntegrationTests {
         assertThat(handlers.stream().filter(entry ->
                 entry.getValue().getBeanType().getPackageName().endsWith(".auth.api"))).hasSize(20);
         var inventory = handlers.stream().filter(entry ->
-                entry.getValue().getBeanType().getPackageName().endsWith(".inventory.api")).toList();
+                entry.getValue().getBeanType().getPackageName().endsWith(".inventory.api")
+                && entry.getKey().getMethodsCondition().getMethods()
+                        .contains(org.springframework.web.bind.annotation.RequestMethod.GET)).toList();
         assertThat(inventory).hasSize(8).allSatisfy(entry ->
                 assertThat(entry.getKey().getMethodsCondition().getMethods())
                         .containsExactly(org.springframework.web.bind.annotation.RequestMethod.GET));
@@ -228,6 +231,28 @@ class SecurityIntegrationTests {
                         "/api/v1/inventory/availability", "/api/v1/inventory/batches",
                         "/api/v1/inventory/batches/{id}", "/api/v1/inventory/movements",
                         "/api/v1/inventory/movements/{id}", "/api/v1/inventory/valuations");
+        assertThat(handlers.stream()
+                .filter(entry -> entry.getValue().getBeanType().getPackageName().endsWith(".purchasing.api"))
+                .flatMap(entry -> entry.getKey().getMethodsCondition().getMethods().stream()
+                        .flatMap(method -> entry.getKey().getPatternValues().stream().map(path -> method + " " + path)))
+                .toList())
+                .containsExactlyInAnyOrder("GET /api/v1/purchase-orders", "GET /api/v1/purchase-orders/{id}",
+                        "POST /api/v1/purchase-orders", "PATCH /api/v1/purchase-orders/{id}",
+                        "POST /api/v1/purchase-orders/{id}/submit", "POST /api/v1/purchase-orders/{id}/approve",
+                        "POST /api/v1/purchase-orders/{id}/cancel");
+        assertThat(handlers.stream()
+                .filter(entry -> entry.getValue().getBeanType().getPackageName().endsWith(".receiving.api")
+                        || (entry.getKey().getPatternValues().contains("/api/v1/inventory/batches")
+                            && entry.getKey().getMethodsCondition().getMethods()
+                                    .contains(org.springframework.web.bind.annotation.RequestMethod.POST)))
+                .flatMap(entry -> entry.getKey().getMethodsCondition().getMethods().stream()
+                        .flatMap(method -> entry.getKey().getPatternValues().stream().map(path -> method + " " + path)))
+                .toList())
+                .containsExactlyInAnyOrder("POST /api/v1/inventory/batches", "GET /api/v1/goods-receipts",
+                        "GET /api/v1/goods-receipts/{id}", "POST /api/v1/goods-receipts",
+                        "PATCH /api/v1/goods-receipts/{id}", "POST /api/v1/goods-receipts/{id}/submit",
+                        "POST /api/v1/goods-receipts/{id}/approve", "POST /api/v1/goods-receipts/{id}/cancel",
+                        "POST /api/v1/goods-receipts/{id}/post");
     }
 
     @Test
@@ -260,6 +285,11 @@ class SecurityIntegrationTests {
         mvc.perform(options("/test/protected").header(HttpHeaders.ORIGIN, "https://unlisted.example")
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value("Access denied"));
+        mvc.perform(options("/api/v1/goods-receipts/1/post").header(HttpHeaders.ORIGIN, "http://localhost:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization,content-type,idempotency-key"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"));
     }
 
     @Test
