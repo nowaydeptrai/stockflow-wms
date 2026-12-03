@@ -32,6 +32,8 @@ Batch registration now acquires the shared unit advisory key before the product 
 
 Phase 6.7 passed. Isolated PostgreSQL verified lock coordination and receipt/consumption serialization. Authenticated run `P67-05CC3BB2C102` verified read behavior and matching persistent inventory fingerprints. [Acceptance evidence](INVENTORY_SECURITY_CONCURRENCY_AUDIT.md#acceptance)
 
+Task 7 receiving pre-acquires its whole-document resource set before calling the one-line Inventory Engine. Phase 7.7 tracks the compatible lock order, shared pool contention and transaction boundaries. [Purchasing concurrency audit](PURCHASING_CONCURRENCY_TRANSACTION_AUDIT.md)
+
 ## Existing coordination
 
 | Existing path | Order and behavior |

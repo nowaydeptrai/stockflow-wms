@@ -62,3 +62,7 @@ For first posting, under the shared unit lock resolve entered unit and quantity 
 - Run full Maven regression preserving the 229 baseline cases. Use isolated PostgreSQL for all populated mutation and failure tests. Persistent checks must use masked administrator authentication and safe reads/rejections. Preserve business fingerprints with a migration-compatible projection and confirm verification-session revocation and final health.
 
 **Approved operating decisions.** READ and COMPLETE apply to the post and replay response. Successful operation UUIDs are globally unique. Other unposted receipts remain intact at PO completion. They become ineligible for edit, submit, approve and post and retain their authorized cancellation path and open-document dependency until cancelled. V31 adds only durable replay evidence and its protections.
+
+The Phase 7.6 isolated regression checks current grants and warehouse scope on replay, preserves the original posting result, and verifies the same generic HTTP 409 for an operation UUID conflict across warehouses. [Security audit evidence](PURCHASING_SECURITY_AUDIT_REPORT.md)
+
+Phase 7.7 reviews the actual purchasing and Inventory lock graph and transaction boundaries, including currency initialization, shared pool identity and V31 rollback. [Concurrency audit](PURCHASING_CONCURRENCY_TRANSACTION_AUDIT.md)

@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import com.nguyentandung.stockflow.wms.inventory.application.ReservationService;
+import com.nguyentandung.stockflow.wms.inventory.application.StockPostingService.Command;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -30,6 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(properties = {"spring.application.name=stockflow-purchasing-tests", "stockflow.auth.login-per-minute=100"})
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
+@org.junit.jupiter.api.TestMethodOrder(org.junit.jupiter.api.MethodOrderer.OrderAnnotation.class)
 class PurchaseOrderIntegrationTests {
     private static final String PATH = "/api/v1/purchase-orders";
     private static final String RECEIPTS = "/api/v1/goods-receipts";
@@ -41,7 +45,10 @@ class PurchaseOrderIntegrationTests {
     @Autowired JsonMapper json;
     @Autowired PasswordEncoder passwords;
     @Autowired TransactionTemplate transactions;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    com.nguyentandung.stockflow.wms.receiving.infrastructure.GoodsReceiptStore receiptStore;
     @Autowired com.nguyentandung.stockflow.wms.inventory.application.StockPostingService stockPosting;
+    @Autowired ReservationService reservations;
 
     private long adminId;
     private String admin;
@@ -457,6 +464,11 @@ class PurchaseOrderIntegrationTests {
     }
 
     private int afterWriter(Runnable change, String waitingSql, Callable<Integer> operation) throws Exception {
+        return afterWriter(change, waitingSql, operation, false);
+    }
+
+    private int afterWriter(Runnable change, String waitingSql, Callable<Integer> operation,
+                            boolean rollback) throws Exception {
         try (var worker = Executors.newSingleThreadExecutor()) {
             var pending = transactions.execute(tx -> {
                 change.run();
@@ -466,9 +478,13 @@ class PurchaseOrderIntegrationTests {
                     jdbc.execute("select pg_stat_clear_snapshot()");
                     boolean waiting = Boolean.TRUE.equals(jdbc.queryForObject("""
                             select exists(select 1 from pg_stat_activity where pid <> pg_backend_pid()
-                                and datname=current_database() and wait_event_type='Lock' and query like ?)
+                                and datname=current_database() and wait_event_type='Lock' and query ilike ?
+                                and pg_backend_pid() = any(pg_blocking_pids(pid)))
                             """, Boolean.class, waitingSql));
                     if (waiting) {
+                        if (rollback) {
+                            tx.setRollbackOnly();
+                        }
                         return request;
                     }
                     java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
@@ -860,6 +876,91 @@ class PurchaseOrderIntegrationTests {
     }
 
     @Test
+    void finalPurchasingJourneyReconcilesAuthenticatedInventoryReads() throws Exception {
+        jdbc.update("update products set track_batch=true where id=?", product);
+        var draft = call(post(PATH), admin, Map.of("warehouseId", warehouse, "supplierId", supplier,
+                "lines", List.of(line(unit, 5, 120))), 201);
+        long order = orderId(draft);
+        assertState(call(patch(PATH + "/{id}", order), admin, Map.of("version", 0, "note", "Reviewed"), 200),
+                "DRAFT", 1);
+        transition(order, "submit", 1, 200);
+        transition(order, "approve", 2, 200);
+        long batch = register("Final integrated lot", null);
+        long location = location(warehouse);
+        long first = readyReceipt(draft, receiptLine(sourceLine(draft), location, batch, unit, 2));
+        long second = readyReceipt(draft, receiptLine(sourceLine(draft), location, batch, unit, 3));
+        UUID key = UUID.randomUUID();
+        var original = postReceipt(first, key, 2, admin, 200);
+        assertThat(fulfillment(order, admin, 200).path("fulfillmentStatus").asText()).isEqualTo("PARTIAL");
+        postReceipt(second, UUID.randomUUID(), 2, admin, 200);
+        assertThat(postReceipt(first, key, 2, admin, 200)).isEqualTo(original);
+        var result = fulfillment(order, admin, 200);
+        assertThat(result.path("fulfillmentStatus").asText()).isEqualTo("FULL");
+        assertThat(result.path("trace").path("totalElements").asInt()).isEqualTo(2);
+        assertThat(result.path("financial").path("verifiedAcquisitionValue").decimalValue())
+                .isEqualByComparingTo("600");
+        for (String route : List.of("balances", "availability", "movements", "valuations")) {
+            var page = call(get("/api/v1/inventory/" + route).param("warehouseId", Long.toString(warehouse))
+                    .param("productId", Long.toString(product)), admin, null, 200);
+            assertThat(page.path("content").size()).isEqualTo(route.equals("movements") ? 2 : 1);
+        }
+        assertPool("5", "600");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from goods_receipts r join goods_receipt_posting_operations op on op.receipt_id=r.id
+                where r.purchase_order_id=? and r.status='COMPLETED'
+                """, Long.class, order)).isEqualTo(2);
+        assertThat(receiptAudit(first) + receiptAudit(second)).isEqualTo(2);
+    }
+
+    @Test
+    void measuresMultiLinePostingAndSharedPoolPairsThroughMockMvc() throws Exception {
+        long location = location(warehouse);
+        var order = ordered(unit, 10_000, 120);
+        long source = sourceLine(order);
+        var split = receiptLine(source, location, null, unit, 1);
+        var sequential = new java.util.ArrayList<Long>();
+        var paired = new java.util.ArrayList<Long>();
+        for (int sample = 0; sample < 25; sample++) {
+            long receipt = readyReceipt(order, split, split, split, split);
+            UUID key = UUID.randomUUID();
+            long started = System.nanoTime();
+            assertThat(postStatus(receipt, key)).isEqualTo(200);
+            if (sample >= 5) {
+                sequential.add(System.nanoTime() - started);
+            }
+        }
+        for (int sample = 0; sample < 15; sample++) {
+            long first = readyReceipt(order, split, split, split, split);
+            long second = readyReceipt(order, split, split, split, split);
+            UUID firstKey = UUID.randomUUID();
+            UUID secondKey = UUID.randomUUID();
+            long started = System.nanoTime();
+            assertThat(race(() -> postStatus(first, firstKey), () -> postStatus(second, secondKey)))
+                    .containsExactly(200, 200);
+            if (sample >= 5) {
+                paired.add(System.nanoTime() - started);
+            }
+        }
+        assertPool("220", "26400");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from goods_receipt_posting_operations op
+                join goods_receipts r on r.id=op.receipt_id where r.purchase_order_id=?
+                """, Long.class, orderId(order))).isEqualTo(55);
+        reportPostingTimings("single four-line request", sequential);
+        reportPostingTimings("shared pool concurrent pair wall time", paired);
+    }
+
+    private static void reportPostingTimings(String workload, List<Long> samples) {
+        var sorted = samples.stream().sorted().toList();
+        int half = sorted.size() / 2;
+        double median = (sorted.get((sorted.size() - 1) / 2) + sorted.get(half)) / 2_000_000.0;
+        double p95 = sorted.get((int) Math.ceil(sorted.size() * .95) - 1) / 1_000_000.0;
+        System.out.printf(java.util.Locale.ROOT,
+                "Phase 78 MockMvc %s: warmup=5 samples=%d median_ms=%.3f p95_ms=%.3f errors=0%n",
+                workload, sorted.size(), median, p95);
+    }
+
+    @Test
     void weightedAverageUsesExistingValuedStockAndImmutableEvidence() throws Exception {
         var opening = ordered(unit, 100, 50000);
         long location = location(warehouse);
@@ -969,6 +1070,419 @@ class PurchaseOrderIntegrationTests {
         jdbc.update("delete from user_roles where user_id=?", user);
         postReceipt(receipt, operation, 2, token, 403);
         assertThat(receiptAudit(receipt)).isEqualTo(1);
+    }
+
+    @org.junit.jupiter.api.Order(1)
+    @org.springframework.test.annotation.DirtiesContext(
+            methodMode = org.springframework.test.annotation.DirtiesContext.MethodMode.AFTER_METHOD)
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void disjointFirstReceiptsContendOnUncommittedCurrency(boolean rollback) throws Exception {
+        assertThat(jdbc.queryForObject("select count(*) from inventory_valuation_currency", Long.class)).isZero();
+        var firstOrder = ordered(unit, 2, 120);
+        long first = ready(firstOrder, location(warehouse), unit, 2);
+        long firstWarehouse = warehouse;
+        warehouse = id("insert into warehouses(code,name) values (?, 'Other') returning id", code());
+        product = id("insert into products(sku,name,base_unit_id) values (?, 'Other', ?) returning id", code(), unit);
+        var secondOrder = ordered(unit, 3, 180);
+        long second = ready(secondOrder, location(warehouse), unit, 3);
+        UUID firstKey = UUID.randomUUID();
+        UUID secondKey = UUID.randomUUID();
+
+        assertThat(afterWriter(() -> assertPostingStatus(first, firstKey),
+                "%insert into inventory_valuation_currency%on conflict%", () -> postStatus(second, secondKey), rollback))
+                .isEqualTo(200);
+
+        assertThat(jdbc.queryForObject("select currency from inventory_valuation_currency", String.class)).isEqualTo("VND");
+        assertThat(jdbc.queryForObject("select count(*) from stock_balances where warehouse_id=?", Long.class,
+                firstWarehouse)).isEqualTo(rollback ? 0 : 1);
+        assertThat(jdbc.queryForObject("select count(*) from inventory_valuations where warehouse_id=?", Long.class,
+                firstWarehouse)).isEqualTo(rollback ? 0 : 1);
+        assertThat(receiptAudit(first)).isEqualTo(rollback ? 0 : 1);
+        assertThat(receiptAudit(second)).isEqualTo(1);
+        assertPool("3", "540");
+        assertThat(fulfillment(orderId(firstOrder), admin, 200).path("fulfillmentStatus").asText())
+                .isEqualTo(rollback ? "UNRECEIVED" : "FULL");
+        postReceipt(first, firstKey, 2, admin, 200);
+        assertThat(jdbc.queryForObject("select count(*) from inventory_valuation_currency", Long.class)).isEqualTo(1);
+    }
+
+    @Test
+    void firstBalanceAndPoolAreSharedByWaitingPurchaseOrdersAtDifferentCosts() throws Exception {
+        long location = location(warehouse);
+        var a = ordered(unit, 2, 100);
+        var b = ordered(unit, 3, 200);
+        long first = ready(a, location, unit, 2);
+        long second = ready(b, location, unit, 3);
+        UUID firstKey = UUID.randomUUID();
+        UUID secondKey = UUID.randomUUID();
+        assertThat(jdbc.queryForObject("select count(*) from stock_balances where warehouse_id=?", Long.class,
+                warehouse)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from inventory_valuations where warehouse_id=?", Long.class,
+                warehouse)).isZero();
+        assertThat(afterWriter(() -> assertPostingStatus(first, firstKey),
+                "%SELECT id FROM products%FOR UPDATE%", () -> postStatus(second, secondKey))).isEqualTo(200);
+        assertPool("5", "800");
+        assertThat(jdbc.queryForObject("select count(*) from stock_balances where warehouse_id=?", Long.class,
+                warehouse)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from inventory_valuations where warehouse_id=?", Long.class,
+                warehouse)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select inventory_value / physical_quantity from inventory_valuations where warehouse_id=?",
+                java.math.BigDecimal.class, warehouse)).isEqualByComparingTo("160");
+        assertThat(receiptAudit(first)).isEqualTo(1);
+        assertThat(receiptAudit(second)).isEqualTo(1);
+        assertThat(postReceipt(first, firstKey, 2, admin, 200).path("lines").get(0)
+                .path("baseUnitCost").decimalValue()).isEqualByComparingTo("100");
+        assertPool("5", "800");
+    }
+
+    private void assertPostingStatus(long receipt, UUID uuid) {
+        try {
+            assertThat(postStatus(receipt, uuid)).isEqualTo(200);
+        } catch (Exception error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    @Test
+    void waitingIdenticalRetryPostsOnceAfterTheFirstTransactionRollsBack() throws Exception {
+        var order = ordered(unit, 4, 120);
+        long receipt = ready(order, location(warehouse), unit, 4);
+        UUID operation = UUID.randomUUID();
+        assertThat(afterWriter(() -> assertPostingStatus(receipt, operation),
+                "%SELECT id FROM products%FOR UPDATE%", () -> postStatus(receipt, operation), true))
+                .isEqualTo(200);
+        assertPool("4", "480");
+        assertThat(receiptAudit(receipt)).isEqualTo(1);
+        assertThat(auditCount(orderId(order), "PURCHASE_ORDER_COMPLETED")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from goods_receipt_posting_operations where receipt_id=?",
+                Long.class, receipt)).isEqualTo(1);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {20, 30})
+    void observedPostWaitEnforcesFortyOutstandingInEitherOrder(int winnerQuantity) throws Exception {
+        var order = ordered(unit, 100, 50000);
+        long location = location(warehouse);
+        long source = sourceLine(order);
+        long opening = ready(order, location, unit, 60);
+        postReceipt(opening, UUID.randomUUID(), 2, admin, 200);
+        long winner = ready(order, location, unit, winnerQuantity);
+        int losingQuantity = 50 - winnerQuantity;
+        long loser = readyReceipt(order, receiptLine(source, location, null, unit, 10),
+                receiptLine(source, location, null, unit, losingQuantity - 10));
+        UUID winnerKey = UUID.randomUUID();
+        assertThat(afterWriter(() -> assertPostingStatus(winner, winnerKey),
+                "%SELECT id FROM products%FOR UPDATE%", () -> postStatus(loser, UUID.randomUUID())))
+                .isEqualTo(409);
+        int total = 60 + winnerQuantity;
+        assertPool(Integer.toString(total), Long.toString(total * 50000L));
+        var detail = fulfillment(orderId(order), admin, 200);
+        assertThat(detail.path("fulfillmentStatus").asText()).isEqualTo("PARTIAL");
+        assertThat(detail.path("lines").get(0).path("outstandingBaseQuantity").asInt()).isEqualTo(100 - total);
+        var rejected = call(get(RECEIPTS + "/{id}", loser), admin, null, 200).path("receipt");
+        assertThat(rejected.path("status").asText()).isEqualTo("CONFIRMED");
+        assertThat(rejected.path("version").asInt()).isEqualTo(2);
+        assertThat(receiptAudit(loser)).isZero();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from goods_receipt_posting_operations where receipt_id in (?,?,?)
+                """, Long.class, opening, winner, loser)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from stock_movements m join stock_posting_evidence e on e.movement_id=m.id
+                where m.ref_type='GOODS_RECEIPT' and m.ref_id in (?,?,?)
+                """, Long.class, opening, winner, loser)).isEqualTo(2);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "update on purchase_orders", "insert on goods_receipt_posting_operations"
+    })
+    void completionAndReplayPersistenceFailuresRollBackAllEffects(String triggerTarget) throws Exception {
+        var order = ordered(unit, 3, 120);
+        long receipt = ready(order, location(warehouse), unit, 3);
+        UUID operation = UUID.randomUUID();
+        var before = businessFingerprint();
+        var oldFulfillment = fulfillment(orderId(order), admin, 200);
+        assertThatThrownBy(() -> transactions.executeWithoutResult(tx -> {
+            jdbc.execute("""
+                    create function reject_posting_stage() returns trigger language plpgsql as $$
+                    begin raise exception 'isolated posting stage rejection'; end; $$
+                    """);
+            jdbc.execute("create trigger reject_posting_stage before " + triggerTarget
+                    + " for each row execute function reject_posting_stage()");
+            assertPostingStatus(receipt, operation);
+        })).hasStackTraceContaining("isolated posting stage rejection");
+        assertThat(businessFingerprint()).isEqualTo(before);
+        assertThat(fulfillment(orderId(order), admin, 200)).isEqualTo(oldFulfillment);
+        postReceipt(receipt, operation, 2, admin, 200);
+        assertPool("3", "360");
+    }
+
+    @Test
+    void postingAndBatchRegistrationWaitOnUnitsBeforeLockingTheProduct() throws Exception {
+        jdbc.update("update products set track_batch=true where id=?", product);
+        var order = ordered(unit, 1, 100);
+        long batch = register("Before contention", null);
+        long receipt = readyReceipt(order, receiptLine(sourceLine(order), location(warehouse), batch, unit, 1));
+        UUID operation = UUID.randomUUID();
+        Runnable exclusiveUnits = () -> jdbc.execute("select pg_advisory_xact_lock(941401, 2)");
+        String waitingUnits = "%pg_advisory_xact_lock_shared(941401, 2)%";
+        assertThat(afterWriter(() -> {
+            exclusiveUnits.run();
+            jdbc.queryForObject("select id from products where id=? for update", Long.class, product);
+        }, waitingUnits, () -> postStatus(receipt, operation))).isEqualTo(200);
+        assertThat(afterWriter(exclusiveUnits, waitingUnits, () -> {
+            register("After unit wait", null);
+            return 201;
+        })).isEqualTo(201);
+        assertPool("1", "100");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void postingAndCancellationRevalidateAfterTheWinningDocumentWrite(boolean postingWins) throws Exception {
+        var order = ordered(unit, 5, 120);
+        long receipt = ready(order, location(warehouse), unit, 4);
+        UUID operation = UUID.randomUUID();
+        Callable<Integer> cancel = () -> responseStatus(post(RECEIPTS + "/{id}/cancel", receipt),
+                Map.of("version", 2, "reason", "Isolated race"));
+        if (postingWins) {
+            assertThat(afterWriter(() -> assertPostingStatus(receipt, operation),
+                    "%SELECT id FROM warehouses%FOR UPDATE%", cancel)).isEqualTo(409);
+            assertPool("4", "480");
+        } else {
+            assertThat(afterWriter(() -> {
+                try {
+                    assertThat(cancel.call()).isEqualTo(200);
+                } catch (Exception error) {
+                    throw new IllegalStateException(error);
+                }
+            }, "%SELECT id FROM warehouses%FOR UPDATE%", () -> postStatus(receipt, operation))).isEqualTo(409);
+        }
+        assertThat(receiptAudit(receipt)).isEqualTo(postingWins ? 1 : 0);
+        var detail = call(get(RECEIPTS + "/{id}", receipt), admin, null, 200).path("receipt");
+        assertThat(detail.path("status").asText()).isEqualTo(postingWins ? "COMPLETED" : "CANCELLED");
+        assertThat(detail.path("version").asInt()).isEqualTo(3);
+    }
+
+    @Test
+    void oppositeMultiLineOrdersContendOnSharedBalancesAcrossLocationsAndBatches() throws Exception {
+        jdbc.update("update products set track_batch=true where id=?", product);
+        long otherProduct = id("insert into products(sku,name,base_unit_id) values (?, 'Other', ?) returning id",
+                code(), unit);
+        var other = Map.of("productId", otherProduct, "orderUnitId", unit, "quantity", 1, "unitPrice", 240);
+        var terms = Map.of("warehouseId", warehouse, "supplierId", supplier,
+                "lines", List.of(line(unit, 1, 100), line(unit, 2, 150), line(unit, 3, 180), other));
+        var a = call(post(PATH), admin, terms, 201);
+        var b = call(post(PATH), admin, terms, 201);
+        confirm(orderId(a));
+        confirm(orderId(b));
+        long firstLocation = location(warehouse);
+        long secondLocation = location(warehouse);
+        long firstBatch = register("Shared split A", null);
+        long secondBatch = register("Shared split B", null);
+        var aLines = a.path("lines");
+        var bLines = b.path("lines");
+        long first = readyReceipt(a,
+                receiptLine(sourceLine(a), firstLocation, firstBatch, unit, 1),
+                receiptLine(aLines.get(1).path("id").asLong(), firstLocation, firstBatch, unit, 2),
+                receiptLine(aLines.get(2).path("id").asLong(), secondLocation, secondBatch, unit, 3),
+                receiptLine(aLines.get(3).path("id").asLong(), secondLocation, null, unit, 1));
+        long second = readyReceipt(b,
+                receiptLine(bLines.get(3).path("id").asLong(), secondLocation, null, unit, 1),
+                receiptLine(bLines.get(2).path("id").asLong(), secondLocation, secondBatch, unit, 3),
+                receiptLine(bLines.get(1).path("id").asLong(), firstLocation, firstBatch, unit, 2),
+                receiptLine(sourceLine(b), firstLocation, firstBatch, unit, 1));
+        UUID firstKey = UUID.randomUUID();
+        UUID secondKey = UUID.randomUUID();
+        assertThat(afterWriter(() -> assertPostingStatus(first, firstKey),
+                "%SELECT id FROM products%FOR UPDATE%", () -> postStatus(second, secondKey))).isEqualTo(200);
+        assertPool("12", "1880");
+        assertThat(jdbc.queryForObject("select inventory_value from inventory_valuations where warehouse_id=? and product_id=?",
+                java.math.BigDecimal.class, warehouse, otherProduct)).isEqualByComparingTo("480");
+        assertThat(jdbc.queryForList("""
+                select quantity_on_hand from stock_balances where warehouse_id=? and product_id=? order by location_id
+                """, java.math.BigDecimal.class, warehouse, product)).allSatisfy(
+                quantity -> assertThat(quantity).isEqualByComparingTo("6")).hasSize(2);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from stock_movements m join stock_posting_evidence e on e.movement_id=m.id
+                where m.ref_type='GOODS_RECEIPT' and m.ref_id in (?,?)
+                """, Long.class, first, second)).isEqualTo(8);
+        assertState(call(get(PATH + "/{id}", orderId(a)), admin, null, 200), "COMPLETED", 3);
+        assertState(call(get(PATH + "/{id}", orderId(b)), admin, null, 200), "COMPLETED", 3);
+    }
+
+    @Test
+    void purchasingReceiptAndReservationConsumptionUseTheCommittedSharedPool() throws Exception {
+        long location = location(warehouse);
+        var opening = ordered(unit, 100, 50000);
+        postReceipt(ready(opening, location, unit, 100), UUID.randomUUID(), 2, admin, 200);
+        var order = ordered(unit, 50, 60000);
+        long receipt = ready(order, location, unit, 50);
+        long customer = id("insert into customers(code,name) values (?, 'Customer') returning id", code());
+        long sale = id("insert into sales_orders(code,customer_id) values (?,?) returning id", code(), customer);
+        long saleLine = id("""
+                insert into sales_order_items(sales_order_id,product_id,quantity,unit_price)
+                values (?,?,100,0) returning id
+                """, sale, product);
+        jdbc.update("update sales_orders set status='PENDING_APPROVAL' where id=?", sale);
+        jdbc.update("update sales_orders set status='CONFIRMED' where id=?", sale);
+        long balance = jdbc.queryForObject("select id from stock_balances where warehouse_id=? and product_id=?",
+                Long.class, warehouse, product);
+        var owner = new ReservationService.Owner(warehouse, balance, sale, saleLine);
+        BigDecimal reserved = new BigDecimal("30");
+        var allocation = asInventoryActor(() -> reservations.create(
+                new ReservationService.Create(UUID.randomUUID(), owner, reserved)));
+        long issue = id("""
+                insert into goods_issues(code,warehouse_id,customer_id,sales_order_id) values (?,?,?,?) returning id
+                """, code(), warehouse, customer, sale);
+        long issueLine = id("""
+                insert into goods_issue_items(goods_issue_id,warehouse_id,location_id,product_id,
+                    sales_order_id,sales_order_item_id,quantity,unit_cost) values (?,?,?,?,?,?,30,0) returning id
+                """, issue, warehouse, location, product, sale, saleLine);
+        jdbc.update("update goods_issues set status='PENDING_APPROVAL' where id=?", issue);
+        jdbc.update("update goods_issues set status='CONFIRMED' where id=?", issue);
+        var issueCommand = new Command(warehouse, issue, issueLine, unit, reserved);
+        var consume = new ReservationService.Transition(UUID.randomUUID(), owner, allocation.reservationId(), reserved);
+        UUID receiptKey = UUID.randomUUID();
+
+        assertThat(afterWriter(() -> assertPostingStatus(receipt, receiptKey),
+                "%FROM products%FOR UPDATE%", () -> {
+                    var outcome = asInventoryActor(() -> stockPosting.issueReserved(issueCommand, consume));
+                    assertThat(outcome.signedQuantity()).isEqualByComparingTo("-30");
+                    return 200;
+                })).isEqualTo(200);
+        assertPool("120", "6400000");
+        assertThat(jdbc.queryForObject("select quantity_reserved from stock_balances where id=?",
+                BigDecimal.class, balance)).isEqualByComparingTo("0");
+        assertThat(jdbc.queryForObject("""
+                select e.value_delta from stock_posting_evidence e join stock_movements m on m.id=e.movement_id
+                where m.ref_type='GOODS_ISSUE' and m.ref_id=?
+                """, BigDecimal.class, issue)).isEqualByComparingTo("-1600000");
+        assertThat(postReceipt(receipt, receiptKey, 2, admin, 200).path("lines").get(0)
+                .path("appliedValueDelta").decimalValue()).isEqualByComparingTo("3000000");
+        assertPool("120", "6400000");
+        assertThat(receiptAudit(receipt)).isEqualTo(1);
+
+        var later = ordered(unit, 10, 60000);
+        long beforeCreate = ready(later, location, unit, 5);
+        long beforeRelease = ready(later, location, unit, 5);
+        BigDecimal twenty = new BigDecimal("20");
+        var create = new ReservationService.Create(UUID.randomUUID(), owner, twenty);
+        UUID beforeCreateKey = UUID.randomUUID();
+        UUID beforeReleaseKey = UUID.randomUUID();
+        assertThat(afterWriter(() -> assertPostingStatus(beforeCreate, beforeCreateKey), "%from products%for%update%",
+                () -> {
+                    assertThat(asInventoryActor(() -> reservations.create(create)).quantity())
+                            .isEqualByComparingTo(twenty);
+                    return 200;
+                })).isEqualTo(200);
+        var active = asInventoryActor(() -> reservations.create(create));
+        assertThat(jdbc.queryForObject("select quantity_reserved from stock_balances where id=?",
+                BigDecimal.class, balance)).isEqualByComparingTo("20");
+        assertPool("125", "6700000");
+        var release = new ReservationService.Transition(UUID.randomUUID(), owner, active.reservationId(), twenty);
+        assertThat(afterWriter(() -> assertPostingStatus(beforeRelease, beforeReleaseKey), "%from products%for%update%",
+                () -> {
+                    assertThat(asInventoryActor(() -> reservations.release(release)).status()).isEqualTo("RELEASED");
+                    return 200;
+                })).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select quantity_on_hand-quantity_reserved from stock_balances where id=?",
+                BigDecimal.class, balance)).isEqualByComparingTo("130");
+        assertPool("130", "7000000");
+    }
+
+    private <T> T asInventoryActor(java.util.function.Supplier<T> action) {
+        var grants = List.of("WAREHOUSE_ACCESS_GLOBAL", "INVENTORY_RESERVE", "GOODS_ISSUE_COMPLETE", "SALES_ORDER_READ",
+                "UNIT_READ", "PRODUCT_READ");
+        var principal = new com.nguyentandung.stockflow.wms.auth.application.SessionPrincipal(adminId,
+                UUID.randomUUID(), 0, new com.nguyentandung.stockflow.wms.auth.application.AuthorizationGrants(
+                        List.of("ADMIN"), grants));
+        var context = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        context.setAuthentication(org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+                principal, null, grants.stream().map(org.springframework.security.core.authority.SimpleGrantedAuthority::new).toList()));
+        try {
+            return transactions.execute(tx -> action.get());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void warehouseAndLocationGuardsRecheckDependenciesAfterACompetingPost() throws Exception {
+        var order = ordered(unit, 4, 120);
+        long location = location(warehouse);
+        long receipt = ready(order, location, unit, 4);
+        var change = Map.of("version", 0, "status", "INACTIVE");
+        Callable<Integer> disableWarehouse = () -> responseStatus(patch("/api/v1/warehouses/{id}/status", warehouse),
+                change);
+        Callable<Integer> disableLocation = () -> responseStatus(
+                patch("/api/v1/warehouses/{warehouse}/locations/{id}/status", warehouse, location), change);
+        var before = businessFingerprint();
+        assertThat(disableWarehouse.call()).isEqualTo(409);
+        assertThat(disableLocation.call()).isEqualTo(409);
+        assertThat(businessFingerprint()).isEqualTo(before);
+        UUID operation = UUID.randomUUID();
+        assertThat(afterWriter(() -> assertPostingStatus(receipt, operation),
+                "%warehouses%for%update%", disableLocation)).isEqualTo(409);
+        assertThat(disableWarehouse.call()).isEqualTo(409);
+        assertPool("4", "480");
+        assertThat(receiptAudit(receipt)).isEqualTo(1);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void receiptCreationAndOrderCancellationRecheckTheCommittedWinner(boolean createWins) throws Exception {
+        var order = ordered(unit, 4, 120);
+        long orderId = orderId(order);
+        var draft = receipt(orderId, receiptLine(sourceLine(order), location(warehouse), null, unit, 2));
+        Callable<Integer> create = () -> responseStatus(post(RECEIPTS), draft);
+        Callable<Integer> cancel = () -> responseStatus(post(PATH + "/{id}/cancel", orderId),
+                Map.of("version", 2, "reason", "Isolated race"));
+        Runnable holdWinner = () -> {
+            try {
+                assertThat((createWins ? create : cancel).call()).isEqualTo(createWins ? 201 : 200);
+            } catch (Exception error) {
+                throw new IllegalStateException(error);
+            }
+        };
+        assertThat(afterWriter(holdWinner, "%SELECT id FROM warehouses%FOR UPDATE%", createWins ? cancel : create))
+                .isEqualTo(409);
+        assertState(call(get(PATH + "/{id}", orderId), admin, null, 200),
+                createWins ? "CONFIRMED" : "CANCELLED", createWins ? 2 : 3);
+        assertThat(jdbc.queryForObject("select count(*) from goods_receipts where purchase_order_id=?",
+                Long.class, orderId)).isEqualTo(createWins ? 1 : 0);
+    }
+
+    @Test
+    void conversionAndProductWritersWaitForPostingAndPreserveHistoricalReplay() throws Exception {
+        long carton = id("insert into units(code,name) values (?, 'Carton') returning id", code());
+        long conversion = id("""
+                insert into unit_conversions(product_id,from_unit_id,to_unit_id,factor)
+                values (?,?,?,12) returning id
+                """, product, carton, unit);
+        var converted = ordered(carton, 1, 120);
+        long first = ready(converted, location(warehouse), carton, 1);
+        UUID firstKey = UUID.randomUUID();
+        assertThat(afterWriter(() -> assertPostingStatus(first, firstKey),
+                "%pg_advisory_xact_lock(941401, 2)%",
+                () -> responseStatus(put("/api/v1/unit-conversions/{id}", conversion),
+                        Map.of("factor", 13, "version", 0)))).isEqualTo(200);
+        assertThat(postReceipt(first, firstKey, 2, admin, 200).path("lines").get(0)
+                .path("postedBaseQuantity").decimalValue()).isEqualByComparingTo("12");
+        assertPool("12", "120");
+
+        product = id("insert into products(sku,name,base_unit_id) values (?, 'Without conversion', ?) returning id",
+                code(), unit);
+        var identity = ordered(unit, 1, 120);
+        long second = ready(identity, location(warehouse), unit, 1);
+        UUID secondKey = UUID.randomUUID();
+        assertThat(afterWriter(() -> assertPostingStatus(second, secondKey),
+                "%pg_advisory_xact_lock(941401, 2)%",
+                () -> responseStatus(patch("/api/v1/products/{id}/status", product),
+                        Map.of("status", "INACTIVE", "version", 0)))).isEqualTo(200);
+        postReceipt(second, secondKey, 2, admin, 200);
+        assertPool("1", "120");
     }
 
     @Test
@@ -1200,6 +1714,348 @@ class PurchaseOrderIntegrationTests {
                 select count(*) from audit_logs where entity_type='GOODS_RECEIPT' and entity_id=?
                 and action='GOODS_RECEIPT_POSTED'
                 """, Long.class, Long.toString(receipt));
+    }
+
+    @Test
+    void readsCompleteFulfillmentAcrossSplitReceiptsAndBoundedTracePages() throws Exception {
+        var order = ordered(unit, 10, 120);
+        long location = location(warehouse);
+        long source = sourceLine(order);
+        long first = readyReceipt(order, receiptLine(source, location, null, unit, 2),
+                receiptLine(source, location, null, unit, 3));
+        long last = ready(order, location, unit, 5);
+        call(post(RECEIPTS), admin, receipt(orderId(order), receiptLine(source, location, null, unit, 1)), 201);
+        UUID operation = UUID.randomUUID();
+        postReceipt(first, operation, 2, admin, 200);
+        postReceipt(first, operation, 2, admin, 200);
+        var partial = fulfillment(orderId(order), admin, 200);
+        assertThat(partial.path("fulfillmentStatus").asText()).isEqualTo("PARTIAL");
+        assertThat(partial.path("trace").path("size").asInt()).isEqualTo(20);
+        assertThat(partial.path("lines").get(0).path("verifiedPostedBaseQuantity").decimalValue())
+                .isEqualByComparingTo("5");
+        assertThat(partial.path("lines").get(0).path("outstandingBaseQuantity").decimalValue())
+                .isEqualByComparingTo("5");
+        postReceipt(last, UUID.randomUUID(), 2, admin, 200);
+        String before = fulfillment(orderId(order), admin, 200).toString();
+        var firstPage = call(get(PATH + "/{id}/fulfillment", orderId(order)).param("size", "1"), admin, null, 200);
+        var nextPage = call(get(PATH + "/{id}/fulfillment", orderId(order)).param("size", "1").param("page", "1"),
+                admin, null, 200);
+        var narrowed = call(get(PATH + "/{id}/fulfillment", orderId(order)).param("receiptId", Long.toString(last)),
+                admin, null, 200);
+        assertThat(firstPage.path("fulfillmentStatus").asText()).isEqualTo("FULL");
+        assertThat(firstPage.path("lines").get(0).path("outstandingBaseQuantity").decimalValue()).isZero();
+        assertThat(firstPage.path("trace").path("totalElements").asInt()).isEqualTo(3);
+        assertThat(firstPage.path("trace").path("content").get(0).path("receiptLineId").asLong())
+                .isNotEqualTo(nextPage.path("trace").path("content").get(0).path("receiptLineId").asLong());
+        assertThat(narrowed.path("trace").path("totalElements").asInt()).isEqualTo(1);
+        assertThat(narrowed.path("lines")).isEqualTo(firstPage.path("lines"));
+        assertThat(narrowed.path("financial").path("verifiedAcquisitionValue").decimalValue())
+                .isEqualByComparingTo("1200");
+        call(get(PATH + "/{id}/fulfillment", orderId(order)).param("size", "101"), admin, null, 400);
+        call(get(PATH + "/{id}/fulfillment", orderId(order)).param("sort", "value"), admin, null, 400);
+        assertThat(fulfillment(orderId(order), admin, 200).toString()).isEqualTo(before);
+        for (int i = 0; i < 5; i++) {
+            fulfillment(orderId(order), admin, 200);
+        }
+        var timings = new java.util.ArrayList<Long>();
+        for (int i = 0; i < 20; i++) {
+            long started = System.nanoTime();
+            fulfillment(orderId(order), admin, 200);
+            timings.add(System.nanoTime() - started);
+        }
+        timings.sort(Long::compareTo);
+        System.out.printf(java.util.Locale.ROOT,
+                "FULFILLMENT_PROBE lines=1 postedLines=3 calls=20 medianMs=%.2f p95Ms=%.2f%n",
+                (timings.get(9) + timings.get(10)) / 2_000_000.0, timings.get(18) / 1_000_000.0);
+    }
+
+    @Test
+    void reportsHistoricalConversionAndFlagsUnsupportedLegacyWithoutInventingOutstanding() throws Exception {
+        long carton = id("insert into units(code,name) values (?, 'Carton') returning id", code());
+        long conversion = id("""
+                insert into unit_conversions(product_id,from_unit_id,to_unit_id,factor)
+                values (?,?,?,12) returning id
+                """, product, carton, unit);
+        var order = ordered(carton, 5, 120);
+        long location = location(warehouse);
+        long receipt = ready(order, location, carton, 2);
+        postReceipt(receipt, UUID.randomUUID(), 2, admin, 200);
+        jdbc.update("update unit_conversions set factor=24,version=version+1 where id=?", conversion);
+        var historic = fulfillment(orderId(order), admin, 200);
+        assertThat(historic.path("lines").get(0).path("verifiedPostedBaseQuantity").decimalValue())
+                .isEqualByComparingTo("24");
+        assertThat(historic.path("financial").path("verifiedAcquisitionValue").decimalValue())
+                .isEqualByComparingTo("240");
+        long legacy = id("""
+                insert into goods_receipts(code,warehouse_id,supplier_id,purchase_order_id)
+                values (?,?,?,?) returning id
+                """, code(), warehouse, supplier, orderId(order));
+        for (String state : List.of("PENDING_APPROVAL", "CONFIRMED", "COMPLETED")) {
+            jdbc.update("update goods_receipts set status=? where id=?", state, legacy);
+        }
+        var unresolved = fulfillment(orderId(order), admin, 200);
+        assertThat(unresolved.path("evidenceStatus").asText()).isEqualTo("UNRESOLVED_LEGACY");
+        assertThat(unresolved.has("fulfillmentStatus")).isFalse();
+        assertThat(unresolved.path("lines").get(0).has("outstandingBaseQuantity")).isFalse();
+        assertThat(unresolved.path("lines").get(0).path("verifiedPostedBaseQuantity").decimalValue())
+                .isEqualByComparingTo("24");
+    }
+
+    @Test
+    void scopesFulfillmentAndSeparatesReceiptInventoryAndFinancialVisibility() throws Exception {
+        var order = ordered(unit, 5, 120);
+        long receipt = ready(order, location(warehouse), unit, 1);
+        postReceipt(receipt, UUID.randomUUID(), 2, admin, 200);
+        long viewer = account(null);
+        grant(viewer, "PURCHASE_ORDER_READ");
+        String token = login(viewer);
+        fulfillment(orderId(order), token, 404);
+        assign(viewer);
+        var poOnly = fulfillment(orderId(order), token, 200);
+        assertThat(poOnly.has("trace")).isFalse();
+        assertThat(poOnly.has("financial")).isFalse();
+        call(get(PATH + "/{id}/fulfillment", orderId(order)).param("receiptId", Long.toString(receipt)),
+                token, null, 403);
+        jdbc.update("delete from user_roles where user_id=?", viewer);
+        grant(viewer, "PURCHASE_ORDER_READ", "GOODS_RECEIPT_READ");
+        var trace = fulfillment(orderId(order), token, 200).path("trace").path("content").get(0);
+        assertThat(trace.path("receiptId").asLong()).isEqualTo(receipt);
+        assertThat(trace.has("movementId")).isFalse();
+        assertThat(trace.has("financialEvidenceStatus")).isFalse();
+        assertThat(trace.has("verifiedAppliedValue")).isFalse();
+    }
+
+    @Test
+    void financialOnlyDiscrepancyCannotChangeUnprivilegedFulfillment() throws Exception {
+        var order = ordered(unit, 5, 120);
+        long receipt = ready(order, location(warehouse), unit, 1);
+        var posting = postReceipt(receipt, UUID.randomUUID(), 2, admin, 200);
+        long movement = posting.path("lines").get(0).path("movementId").asLong();
+        long reader = account(null);
+        grant(reader, "PURCHASE_ORDER_READ", "GOODS_RECEIPT_READ", "INVENTORY_READ");
+        assign(reader);
+        String token = login(reader);
+        var normal = fulfillment(orderId(order), token, 200);
+        transactions.executeWithoutResult(tx -> {
+            // Inject inconsistent history only in this isolated PostgreSQL transaction.
+            jdbc.execute("alter table stock_posting_evidence disable trigger stock_posting_evidence_append_only");
+            jdbc.update("update stock_posting_evidence set value_delta=121 where movement_id=?", movement);
+            try {
+                assertThat(fulfillment(orderId(order), token, 200)).isEqualTo(normal);
+                var report = fulfillment(orderId(order), admin, 200);
+                assertThat(report.path("financial").path("evidenceStatus").asText()).isEqualTo("INCOMPLETE");
+                assertThat(report.path("financial").path("verifiedAcquisitionValue").decimalValue()).isZero();
+                assertThat(report.path("trace").path("content").get(0).path("financialEvidenceStatus").asText())
+                        .isEqualTo("VALUE_MISMATCH");
+            } catch (Exception error) {
+                throw new IllegalStateException(error);
+            }
+            tx.setRollbackOnly();
+        });
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void keepsTotalsAndTraceOnTheSameSnapshotDuringAConcurrentPosting(boolean commit) throws Exception {
+        var order = ordered(unit, 5, 120);
+        long orderId = orderId(order);
+        long receipt = ready(order, location(warehouse), unit, 5);
+        var aggregateRead = new CountDownLatch(1);
+        var writerCommitted = new CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            Object result = invocation.callRealMethod();
+            assertThat(jdbc.queryForObject("show transaction_isolation", String.class)).isEqualTo("repeatable read");
+            aggregateRead.countDown();
+            assertThat(writerCommitted.await(12, TimeUnit.SECONDS)).isTrue();
+            return result;
+        }).when(receiptStore).reconcile(orderId, true);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var read = worker.submit(() -> fulfillment(orderId, admin, 200));
+            try {
+                assertThat(aggregateRead.await(12, TimeUnit.SECONDS)).isTrue();
+                UUID operation = UUID.randomUUID();
+                transactions.executeWithoutResult(tx -> {
+                    assertPostingStatus(receipt, operation);
+                    if (!commit) {
+                        tx.setRollbackOnly();
+                    }
+                });
+            } finally {
+                writerCommitted.countDown();
+            }
+            var old = read.get(15, TimeUnit.SECONDS);
+            assertThat(old.path("fulfillmentStatus").asText()).isEqualTo("UNRECEIVED");
+            assertThat(old.path("trace").path("totalElements").asInt()).isZero();
+        } finally {
+            org.mockito.Mockito.reset(receiptStore);
+        }
+        var latest = fulfillment(orderId, admin, 200);
+        assertThat(latest.path("fulfillmentStatus").asText()).isEqualTo(commit ? "FULL" : "UNRECEIVED");
+        assertThat(latest.path("trace").path("totalElements").asInt()).isEqualTo(commit ? 1 : 0);
+    }
+
+    private JsonNode fulfillment(long order, String token, int expected) throws Exception {
+        return call(get(PATH + "/{id}/fulfillment", order), token, null, expected);
+    }
+
+    @Test
+    void fractionalPurchaseDraftVersionCannotAdvanceTheOrder() throws Exception {
+        long order = orderId(create());
+        var before = businessFingerprint();
+        call(patch(PATH + "/{id}", order), admin, Map.of("version", new java.math.BigDecimal("0.9"),
+                "note", "Wrong version"), 400);
+        assertThat(businessFingerprint()).isEqualTo(before);
+    }
+
+    @Test
+    void allPurchasingAndInventoryRoutesRejectUnauthenticatedDisabledOrUngrantableRequestsWithoutWrites()
+            throws Exception {
+        var source = ordered(unit, 5, 120);
+        long order = orderId(source);
+        long receipt = ready(source, location(warehouse), unit, 1);
+        postReceipt(receipt, UUID.randomUUID(), 2, admin, 200);
+        long noGrants = account(null);
+        assign(noGrants);
+        String restricted = login(noGrants);
+        long disabled = account("ADMIN");
+        String disabledBearer = login(disabled);
+        jdbc.update("update users set status='INACTIVE' where id=?", disabled);
+        var before = businessFingerprint();
+        var cases = securityRequests(order, receipt);
+        assertThat(cases).hasSize(25);
+        for (var entry : cases) {
+            call(entry.request().get(), null, entry.body(), 401);
+            call(entry.request().get(), "invalid.jwt", entry.body(), 401);
+            call(entry.request().get(), disabledBearer, entry.body(), 401);
+            call(entry.request().get(), restricted, entry.body(), 403);
+        }
+        assertThat(businessFingerprint()).isEqualTo(before);
+    }
+
+    private record SecurityRequest(java.util.function.Supplier<MockHttpServletRequestBuilder> request, Object body) {}
+
+    private List<SecurityRequest> securityRequests(long order, long receipt) {
+        var version = Map.of("version", 0);
+        var cancel = Map.of("version", 0, "reason", "Security fixture");
+        String[] reads = {PATH, PATH + "/" + order, PATH + "/" + order + "/fulfillment",
+                RECEIPTS, RECEIPTS + "/" + receipt,
+                "/api/v1/inventory/balances", "/api/v1/inventory/balances/1",
+                "/api/v1/inventory/availability?productId=" + product, BATCHES, BATCHES + "/1",
+                "/api/v1/inventory/movements", "/api/v1/inventory/movements/1", "/api/v1/inventory/valuations"};
+        var requests = new java.util.ArrayList<SecurityRequest>();
+        for (String path : reads) {
+            requests.add(new SecurityRequest(() -> get(path), null));
+        }
+        requests.add(new SecurityRequest(() -> post(PATH), Map.of("warehouseId", warehouse, "supplierId", supplier)));
+        requests.add(new SecurityRequest(() -> patch(PATH + "/{id}", order), version));
+        requests.add(new SecurityRequest(() -> post(PATH + "/{id}/submit", order), version));
+        requests.add(new SecurityRequest(() -> post(PATH + "/{id}/approve", order), version));
+        requests.add(new SecurityRequest(() -> post(PATH + "/{id}/cancel", order), cancel));
+        requests.add(new SecurityRequest(() -> post(RECEIPTS), Map.of("purchaseOrderId", order)));
+        requests.add(new SecurityRequest(() -> patch(RECEIPTS + "/{id}", receipt), version));
+        requests.add(new SecurityRequest(() -> post(RECEIPTS + "/{id}/submit", receipt), version));
+        requests.add(new SecurityRequest(() -> post(RECEIPTS + "/{id}/approve", receipt), version));
+        requests.add(new SecurityRequest(() -> post(RECEIPTS + "/{id}/cancel", receipt), cancel));
+        requests.add(new SecurityRequest(() -> post(RECEIPTS + "/{id}/post", receipt)
+                .header("Idempotency-Key", UUID.randomUUID().toString()), version));
+        requests.add(new SecurityRequest(() -> post(BATCHES),
+                Map.of("warehouseId", warehouse, "productId", product, "batchNumber", "Security fixture")));
+        return requests;
+    }
+
+    @Test
+    void crossWarehouseUuidConflictIsGenericAndReplayNeedsCurrentScopeAndGrants() throws Exception {
+        var foreignOrder = ordered(unit, 5, 180);
+        long foreignWarehouse = warehouse;
+        long foreignReceipt = ready(foreignOrder, location(warehouse), unit, 1);
+        UUID occupied = UUID.randomUUID();
+        postReceipt(foreignReceipt, occupied, 2, admin, 200);
+        warehouse = id("insert into warehouses(code,name) values (?, 'Other') returning id", code());
+        var localOrder = ordered(unit, 5, 120);
+        long localReceipt = ready(localOrder, location(warehouse), unit, 1);
+        long operator = account("STOREKEEPER");
+        assign(operator);
+        String bearer = login(operator);
+        var before = businessFingerprint();
+        postReceipt(foreignReceipt, occupied, 2, bearer, 404);
+        fulfillment(orderId(foreignOrder), bearer, 404);
+        call(get(PATH).param("warehouseId", Long.toString(foreignWarehouse)), bearer, null, 403);
+        call(get(RECEIPTS).param("warehouseId", Long.toString(foreignWarehouse)), bearer, null, 403);
+        assertThat(call(get(PATH), bearer, null, 200).path("totalElements").asLong()).isEqualTo(1);
+        assertThat(call(get(RECEIPTS), bearer, null, 200).path("totalElements").asLong()).isEqualTo(1);
+        var response = postConflict(localReceipt, occupied, bearer);
+        assertThat(response.path("message").asText()).isEqualTo("Conflict");
+        assertThat(response.path("data").isNull()).isTrue();
+        assertThat(businessFingerprint()).isEqualTo(before);
+
+        UUID valid = UUID.randomUUID();
+        var first = postReceipt(localReceipt, valid, 2, bearer, 200);
+        assertThat(first.path("lines").get(0).has("baseUnitCost")).isFalse();
+        assertThat(postConflict(localReceipt, occupied, bearer).path("message")).isEqualTo(response.path("message"));
+        grant(operator, "PURCHASE_COST_READ");
+        assertThat(postReceipt(localReceipt, valid, 2, bearer, 200).path("lines").get(0).has("baseUnitCost")).isTrue();
+        jdbc.update("delete from role_permissions where permission_id=(select id from permissions where code='PURCHASE_COST_READ')"
+                + " and role_id in (select role_id from user_roles where user_id=?)"
+                + " and role_id not in (select id from roles where code in ('ADMIN','ACCOUNTANT'))", operator);
+        assertThat(postReceipt(localReceipt, valid, 2, bearer, 200)).isEqualTo(first);
+        var posted = businessFingerprint();
+        jdbc.update("delete from user_warehouse_access where user_id=?", operator);
+        postReceipt(localReceipt, valid, 2, bearer, 404);
+        assign(operator);
+        jdbc.update("delete from user_roles where user_id=?", operator);
+        postReceipt(localReceipt, valid, 2, bearer, 403);
+        assertThat(businessFingerprint()).isEqualTo(posted);
+    }
+
+    private JsonNode postConflict(long receipt, UUID operation, String bearer) throws Exception {
+        var response = mvc.perform(post(RECEIPTS + "/{id}/post", receipt)
+                    .header("Idempotency-Key", operation.toString()).header("Authorization", "Bearer " + bearer)
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"version\":2}"))
+                .andExpect(status().isConflict()).andReturn().getResponse();
+        return json.readTree(response.getContentAsString());
+    }
+
+    @Test
+    void updateAndUnrelatedFinancialGrantsCannotChangePriceBasisOrReassignAcrossWarehouses() throws Exception {
+        var draft = create();
+        long order = orderId(draft);
+        long line = sourceLine(draft);
+        long secondWarehouse = id("insert into warehouses(code,name) values (?, 'Other') returning id", code());
+        long otherSupplier = id("insert into suppliers(code,name) values (?, 'Other') returning id", code());
+        long user = account(null);
+        grant(user, "PURCHASE_ORDER_READ", "PURCHASE_ORDER_UPDATE", "UNIT_READ", "PRODUCT_READ",
+                "INVENTORY_COST_READ", "PRODUCT_PRICE_READ");
+        assign(user);
+        var token = login(user);
+        var list = call(get(PATH), token, null, 200);
+        assertThat(list.path("content").get(0).has("currency")).isFalse();
+        assertThat(call(get(PATH + "/{id}", order), token, null, 200).path("lines").get(0).has("unitPrice")).isFalse();
+        var before = businessFingerprint();
+        call(patch(PATH + "/{id}", order), token, Map.of("version", 0, "warehouseId", secondWarehouse), 403);
+        call(patch(PATH + "/{id}", order), token, Map.of("version", 0, "supplierId", otherSupplier), 403);
+        for (var term : List.of("productId", "orderUnitId", "unitPrice")) {
+            call(patch(PATH + "/{id}", order), token, Map.of("version", 0, "lines",
+                    List.of(Map.of("id", line, term, 1))), 403);
+        }
+        call(patch(PATH + "/{id}", order), token, Map.of("version", 0, "lines",
+                List.of(Map.of("id", line, "conversionFactor", 99))), 400);
+        assertThat(businessFingerprint()).isEqualTo(before);
+        var edited = call(patch(PATH + "/{id}", order), token, Map.of("version", 0, "lines",
+                List.of(Map.of("id", line, "quantity", 6))), 200);
+        assertThat(edited.path("lines").get(0).path("quantity").decimalValue()).isEqualByComparingTo("6");
+        assertThat(edited.path("lines").get(0).has("unitPrice")).isFalse();
+        assertThat(call(get(PATH + "/{id}", order), admin, null, 200).path("lines").get(0).path("unitPrice").decimalValue())
+                .isEqualByComparingTo("120");
+    }
+
+    private List<String> businessFingerprint() {
+        return java.util.stream.Stream.of("batches", "stock_balances", "stock_movements", "stock_reservations",
+                "inventory_valuations", "stock_posting_evidence", "inventory_valuation_currency",
+                "stock_reservation_operations", "purchase_orders", "purchase_order_items", "goods_receipts",
+                "goods_receipt_items", "document_sequences", "goods_receipt_posting_operations", "audit_logs")
+                .map(table -> jdbc.queryForObject("select md5(coalesce(string_agg(row_text,'' order by row_text),'')) "
+                        + "from (select to_jsonb(t)::text row_text from " + table + " t) s", String.class))
+                .toList();
     }
 
     private void assertPool(String quantity, String value) {

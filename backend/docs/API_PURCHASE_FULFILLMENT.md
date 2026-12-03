@@ -1,0 +1,17 @@
+﻿# Purchase order fulfillment API
+
+GET `/api/v1/purchase-orders/{id}/fulfillment` requires PURCHASE_ORDER_READ and active authorized warehouse scope. It returns the standard ApiResponse. A missing or invisible order returns HTTP 404. Missing authentication returns 401 and insufficient authority returns 403. Unknown, repeated or invalid selectors return 400.
+
+The response includes purchaseOrderId, orderStatus, evidenceStatus and ordered line entries. Each line shows purchaseOrderLineId, baseUnitId, frozen orderedBaseQuantity, and verifiedPostedBaseQuantity. A fully verified result also includes outstandingBaseQuantity and fulfillmentStatus (UNRECEIVED, PARTIAL or FULL). If quantity evidence is incomplete or inconsistent, the verified subtotal remains available, while authoritative outstanding and fulfillment status are omitted. The evidence status is VERIFIED, INCOMPLETE, INCONSISTENT or UNRESOLVED_LEGACY. A caller without receipt read receives generic INCOMPLETE for any unresolved quantity history.
+
+Trace requires GOODS_RECEIPT_READ and includes bounded content, totalElements, page and size. Each evidence row can include the purchase order line, receipt and receipt line IDs, reported receipt base quantity, and quantity evidence status. Movement IDs require INVENTORY_READ as well. Trace parameters are optional receiptId, zero-based page, and size from 1 through 100 (default 20). A receipt ID filter requires receipt read and never changes the order totals. Trace orders by source line, receipt, receipt line and movement IDs. Empty and out-of-range pages retain the scoped count. Unsupported cross-warehouse historical rows do not expose receipt or movement identities.
+
+PURCHASE_COST_READ enables a financial object with currency, verifiedAcquisitionValue and a separate financial evidence status. Authorized trace can include a verified applied value and financial evidence status. Financial-only discrepancies leave nonfinancial totals, classification, and statuses unchanged. Values come from immutable V26 deltas matched against V4 movements and approved historical cost. Current warehouse averages are outside this contract. Existing Inventory read and cost grants remain independent.
+
+One read-only PostgreSQL REPEATABLE READ transaction covers scope, order, aggregates and paginated trace. The stored confirmed receipt snapshot and immutable V4, V26 and V31 evidence are authoritative for committed posting. Unposted documents, rolled-back attempts and replays contribute no posted quantity. Stray evidence on an unposted document is flagged. The endpoint neither writes nor repairs records. It reconciles all linked history regardless of trace bounds. Each separate page request obtains a new committed snapshot.
+
+Phase 7.5 authenticated persistent acceptance passed. Populated fulfillment and reconciliation evidence comes from isolated PostgreSQL. [Acceptance and performance evidence](TASK7_IMPLEMENTATION_REPORT.md#verification-and-acceptance)
+
+The Phase 7.6 isolated regression checks fulfillment authorization alongside the other purchasing and Inventory routes. The retained paired-response test verifies that a financial-only discrepancy leaves the nonfinancial response unchanged. [Security audit evidence](PURCHASING_SECURITY_AUDIT_REPORT.md)
+
+The Phase 7.8 SQL benchmark measures aggregate, trace count and trace page separately for a 240-line posting history. The page limit bounds returned rows while reconciliation still reads the full linked history. [Performance report](PURCHASING_PERFORMANCE_REPORT.md)

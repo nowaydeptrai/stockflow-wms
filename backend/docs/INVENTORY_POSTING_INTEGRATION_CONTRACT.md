@@ -27,6 +27,10 @@ The ledger remains `stock_movements`. `stock_posting_evidence` holds original qu
 
 The engine assumes the source line already holds a valid batch ID when tracked, as required by the existing document foreign keys. A receiving workflow creating a batch must invoke registration before product, warehouse, valuation and document locks in the same writable READ COMMITTED transaction. Registration now takes the shared unit key before the product lock, aligning with posting and catalog writers. V26 adds the valuation pool, immutable posting evidence and singleton currency setting. It preserves existing balances. Legacy positive balances require opening reconciliation. [Audit lock map](INVENTORY_SECURITY_CONCURRENCY_AUDIT.md#lock-map)
 
+Task 7 uses standalone batch pre-registration under approved P11. Its Phase 7.7 audit records the document and Inventory lock sequence, including I67-01, missing pool and balance creation, and replay evidence in the caller transaction. [Purchasing concurrency audit](PURCHASING_CONCURRENCY_TRANSACTION_AUDIT.md)
+
+Task 7 final verification reconciles historical purchase acquisition separately from current Inventory value. The release evidence documents the supported integration, retained permission boundaries and golden valuation scenarios. [Task 7 final acceptance](TASK7_FINAL_ACCEPTANCE_REPORT.md)
+
 Existing quantity and batch APIs continue to omit financial information. Any future valuation API requires its own authorized read contract. No stock posting or valuation controller is provided.
 
 ## Phase 6.4 reservation integration

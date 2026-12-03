@@ -1,5 +1,11 @@
 # StockFlow Task 3 Postman suite
 
+## Task 7 purchasing collection
+
+Import `StockFlow-Task7.postman_collection.json` and `StockFlow-Task7-Local.postman_environment.json`. For development verification, run Session setup, Persistent-safe reads and rejections, then Session cleanup. Set `product_id` to an existing product for the availability query and enter local administrator credentials without exporting or sharing them.
+
+For the complete isolated workflow, point `base_url` and `isolated_base_url` at a verified disposable backend on a separate address and set `allow_isolated_mutations` to `true`. Supply eligible warehouse, supplier, batch-tracked product, its base unit and an owned location. Run Session setup, Isolated purchasing workflow, then Session cleanup. The collection saves generated IDs locally, compares original and replayed results, and revokes only its current verification session. [Task 7 route and evidence summary](../docs/TASK7_FINAL_ACCEPTANCE_REPORT.md)
+
 Use this suite against the local persistent development database. It exercises all six authentication and all fourteen administration routes. Live permission replacement is a denial check against the protected ADMIN role. Successful policy replacement and last-administrator mutations are covered in isolated PostgreSQL tests. [Scenarios and coverage](TEST_SCENARIOS.md)
 
 ## Import and run

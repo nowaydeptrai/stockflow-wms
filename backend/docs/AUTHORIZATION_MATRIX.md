@@ -126,3 +126,9 @@ Phase 7.2 submission uses `PURCHASE_ORDER_UPDATE` and the catalog resolver's exi
 Phase 7.3 receipt create, read and update use the matching GOODS_RECEIPT document authority. Submission uses GOODS_RECEIPT_UPDATE, approval uses GOODS_RECEIPT_APPROVE, and cancellation uses UPDATE for draft or APPROVE for pending/confirmed. Effective active warehouse scope applies throughout. Purchasing finance read remains independent of receipt operations and Inventory valuation. [Goods Receipt API](API_GOODS_RECEIPT.md)
 
 Phase 7.4 posting and replay require both GOODS_RECEIPT_READ and GOODS_RECEIPT_COMPLETE and active warehouse scope. New posting adds the resolver's existing UNIT_READ and PRODUCT_READ requirements. Financial projections require PURCHASE_COST_READ. Original PO fulfillment in the response requires PURCHASE_ORDER_READ. No permission or role grant was added. [Posting API](API_GOODS_RECEIPT.md)
+
+Phase 7.5 fulfillment requires PURCHASE_ORDER_READ and active warehouse scope. GOODS_RECEIPT_READ adds receipt trace and permits a receiptId trace selector. INVENTORY_READ independently governs movement identity within that trace. PURCHASE_COST_READ adds historical value and separate financial evidence status. Financial-only discrepancies cannot change the nonfinancial projection. [Fulfillment API](API_PURCHASE_FULFILLMENT.md)
+
+The Phase 7.6 audit checks both the default-grant registry and route-level effective authorization with isolated PostgreSQL. [Purchasing security audit](PURCHASING_SECURITY_AUDIT_REPORT.md)
+
+Phase 7.8 retains these grants and records the complete release route inventory and persistent verification boundary. [Task 7 acceptance](TASK7_FINAL_ACCEPTANCE_REPORT.md)

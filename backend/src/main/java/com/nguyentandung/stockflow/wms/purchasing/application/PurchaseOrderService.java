@@ -100,7 +100,8 @@ public class PurchaseOrderService {
     public Detail update(long id, Update request) {
         long actor = WarehouseAccessService.currentPrincipal().userId();
         var candidate = header(id, false, false);
-        requireDraft(candidate, request.version());
+        long version = request.version().longValueExact();
+        requireDraft(candidate, version);
         long warehouse = request.warehouseId() == null ? candidate.warehouseId() : request.warehouseId();
         long supplier = request.supplierId() == null ? candidate.supplierId() : request.supplierId();
         Set<Long> scope = new TreeSet<>(List.of(candidate.warehouseId(), warehouse));
@@ -121,7 +122,7 @@ public class PurchaseOrderService {
         }
         var prepared = prepare(actor, changes, existing, supplier, scope);
         var locked = header(id, true, false);
-        requireDraft(locked, request.version());
+        requireDraft(locked, version);
         if (locked.warehouseId() != candidate.warehouseId() || locked.supplierId() != candidate.supplierId()) {
             throw conflict("Purchase order changed");
         }

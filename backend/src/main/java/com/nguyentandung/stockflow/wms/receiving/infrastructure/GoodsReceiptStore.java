@@ -174,48 +174,130 @@ public class GoodsReceiptStore {
     }
 
     public List<Posted> posted(long order, boolean requireOperation) {
-        return jdbc.sql("""
-                WITH linked AS (
-                    SELECT id FROM goods_receipts WHERE purchase_order_id=:order
-                    UNION
-                    SELECT goods_receipt_id FROM goods_receipt_items WHERE purchase_order_id=:order
-                ), movements AS (
-                    SELECT m.* FROM stock_movements m JOIN linked l ON l.id=m.ref_id
-                    WHERE m.ref_type='GOODS_RECEIPT'
-                )
-                SELECT i.purchase_order_item_id, i.quantity,
-                       coalesce(r.status='COMPLETED' AND r.currency IS NOT NULL AND i.purchase_order_id=:order
-                         AND i.entered_unit_id IS NOT NULL AND e.movement_id IS NOT NULL
-                         AND m.warehouse_id=i.warehouse_id AND m.product_id=i.product_id AND m.location_id=i.location_id
-                         AND m.batch_id IS NOT DISTINCT FROM i.batch_id AND m.quantity=i.quantity
-                         AND e.currency=r.currency AND m.unit_cost=i.unit_cost
-                         AND e.original_unit_id=i.entered_unit_id AND e.base_unit_id=i.base_unit_id
-                         AND e.original_quantity=i.entered_quantity AND e.factor=i.conversion_factor
-                         AND e.direction=i.conversion_direction
-                         AND e.conversion_id IS NOT DISTINCT FROM i.conversion_id
-                         AND e.conversion_version IS NOT DISTINCT FROM i.conversion_version
-                         AND e.value_delta=i.quantity * i.unit_cost
-                         AND (NOT :requireOperation OR EXISTS (
-                            SELECT 1 FROM goods_receipt_posting_operations op
-                            CROSS JOIN LATERAL jsonb_array_elements(op.original_result->'movements') link
-                            WHERE op.receipt_id=r.id AND op.posted_version=r.version
-                              AND link->>'receiptLineId'=i.id::text AND link->>'movementId'=m.id::text
-                         )), false) AS verified
+        return jdbc.sql(HISTORY + """
+                SELECT source, quantity, quantity_status='VERIFIED' AND financial_status='VERIFIED' AS verified
+                FROM history
+                """).param("order", order).param("requireOperation", requireOperation)
+                .query((rs, n) -> new Posted(rs.getObject("source", Long.class), rs.getBigDecimal("quantity"),
+                        rs.getBoolean("verified"))).list();
+    }
+
+    // Quantity and financial checks share a source but remain independent for read authorization.
+    private static final String HISTORY = """
+            WITH linked AS (
+                SELECT id FROM goods_receipts WHERE purchase_order_id=:order
+                UNION
+                SELECT goods_receipt_id FROM goods_receipt_items WHERE purchase_order_id=:order
+            ), movements AS (
+                SELECT m.* FROM stock_movements m JOIN linked l ON l.id=m.ref_id
+                WHERE m.ref_type='GOODS_RECEIPT'
+            ), history AS (
+                SELECT i.purchase_order_item_id AS source, i.quantity, r.id AS receipt_id,
+                       i.id AS receipt_line_id, r.warehouse_id, m.id AS movement_id, e.value_delta,
+                       CASE
+                         WHEN r.status <> 'COMPLETED' THEN 'UNPOSTED_EVIDENCE'
+                         WHEN r.currency IS NULL OR (i.id IS NOT NULL AND i.entered_unit_id IS NULL)
+                           THEN 'UNRESOLVED_LEGACY'
+                         WHEN i.id IS NULL OR m.id IS NULL OR e.movement_id IS NULL THEN 'MISSING_LINE_EVIDENCE'
+                         WHEN r.purchase_order_id IS DISTINCT FROM po.id OR i.purchase_order_id IS DISTINCT FROM po.id
+                           OR r.supplier_id <> po.supplier_id OR r.warehouse_id IS DISTINCT FROM po.warehouse_id
+                           OR m.warehouse_id <> i.warehouse_id OR m.product_id <> i.product_id OR m.location_id <> i.location_id
+                           OR m.batch_id IS DISTINCT FROM i.batch_id OR m.quantity <> i.quantity
+                           OR (:requireOperation AND m.posting_key <> 'GOODS_RECEIPT:' || r.id || ':' || i.id || ':RECEIPT')
+                           OR e.original_unit_id <> i.entered_unit_id OR e.base_unit_id <> i.base_unit_id
+                           OR e.original_quantity <> i.entered_quantity OR e.factor <> i.conversion_factor
+                           OR e.direction <> i.conversion_direction
+                           OR e.conversion_id IS DISTINCT FROM i.conversion_id
+                           OR e.conversion_version IS DISTINCT FROM i.conversion_version THEN 'LINE_MISMATCH'
+                         WHEN :requireOperation AND op.receipt_id IS NULL THEN 'MISSING_OPERATION_EVIDENCE'
+                         WHEN :requireOperation AND (op.posted_version <> r.version
+                           OR jsonb_array_length(op.original_result->'movements') <> (
+                               SELECT count(*) FROM goods_receipt_items x WHERE x.goods_receipt_id=r.id
+                           )
+                           OR 1 <> (SELECT count(*) FROM jsonb_array_elements(op.original_result->'movements') link
+                               WHERE link->>'receiptLineId'=i.id::text AND link->>'movementId'=m.id::text))
+                           THEN 'OPERATION_MISMATCH'
+                         ELSE 'VERIFIED'
+                       END AS quantity_status,
+                       CASE WHEN e.movement_id IS NULL THEN 'MISSING_VALUE_EVIDENCE'
+                            WHEN e.currency IS DISTINCT FROM r.currency OR r.currency IS DISTINCT FROM po.currency
+                              OR m.unit_cost <> i.unit_cost OR e.value_delta <> i.quantity * i.unit_cost
+                              OR i.unit_cost <= 0 OR i.unit_cost IS DISTINCT FROM CASE p.conversion_direction
+                                   WHEN 'DIRECT' THEN div(p.unit_cost * 2000000 + p.conversion_factor,
+                                       nullif(p.conversion_factor * 2,0)) * 0.000001
+                                   WHEN 'RECIPROCAL' THEN round(p.unit_cost * p.conversion_factor,6)
+                                   WHEN 'IDENTITY' THEN p.unit_cost END
+                              THEN 'VALUE_MISMATCH'
+                            ELSE 'VERIFIED' END AS financial_status
                 FROM linked l JOIN goods_receipts r ON r.id=l.id
+                JOIN purchase_orders po ON po.id=:order
                 LEFT JOIN goods_receipt_items i ON i.goods_receipt_id=r.id
+                LEFT JOIN purchase_order_items p ON p.id=i.purchase_order_item_id
                 LEFT JOIN movements m ON m.ref_id=r.id AND m.ref_line_id=i.id AND m.movement_type='RECEIPT'
                 LEFT JOIN stock_posting_evidence e ON e.movement_id=m.id
-                WHERE r.status='COMPLETED' OR EXISTS (SELECT 1 FROM movements x WHERE x.ref_id=r.id)
+                LEFT JOIN goods_receipt_posting_operations op ON op.receipt_id=r.id
+                WHERE r.status='COMPLETED' OR op.receipt_id IS NOT NULL
+                      OR EXISTS (SELECT 1 FROM movements x WHERE x.ref_id=r.id)
                 UNION ALL
-                SELECT NULL, NULL, false FROM movements m
+                SELECT NULL, NULL, r.id, NULL, r.warehouse_id, m.id, NULL, 'ORPHAN_MOVEMENT', 'MISSING_VALUE_EVIDENCE'
+                FROM movements m JOIN goods_receipts r ON r.id=m.ref_id
                 WHERE m.movement_type<>'RECEIPT' OR NOT EXISTS (
                     SELECT 1 FROM goods_receipt_items i WHERE i.goods_receipt_id=m.ref_id AND i.id=m.ref_line_id)
                 UNION ALL
-                SELECT NULL, NULL, false FROM stock_movements
-                WHERE ref_type='PURCHASE_ORDER' AND ref_id=:order AND movement_type='RECEIPT'
-                """).param("order", order).param("requireOperation", requireOperation).query((rs, n) -> new Posted(
-                rs.getObject("purchase_order_item_id", Long.class), rs.getBigDecimal("quantity"),
-                rs.getBoolean("verified"))).list();
+                SELECT NULL, NULL, NULL, NULL, warehouse_id, id, NULL, 'UNRESOLVED_LEGACY', 'MISSING_VALUE_EVIDENCE'
+                FROM stock_movements WHERE ref_type='PURCHASE_ORDER' AND ref_id=:order AND movement_type='RECEIPT'
+            )
+            """;
+
+    public record Reconciled(Long source, BigDecimal received, long quantityProblems, long legacy,
+                             BigDecimal verifiedValue, long financialProblems) {}
+
+    public List<Reconciled> reconcile(long order, boolean financial) {
+        return jdbc.sql(HISTORY + """
+                SELECT source, coalesce(sum(quantity) FILTER (WHERE quantity_status='VERIFIED'),0) AS received,
+                       count(*) FILTER (WHERE quantity_status<>'VERIFIED') AS quantity_problems,
+                       count(*) FILTER (WHERE quantity_status='UNRESOLVED_LEGACY') AS legacy,
+                       CASE WHEN :financial THEN coalesce(sum(value_delta) FILTER (
+                           WHERE quantity_status='VERIFIED' AND financial_status='VERIFIED'),0) END AS verified_value,
+                       CASE WHEN :financial THEN count(*) FILTER (
+                           WHERE quantity_status<>'VERIFIED' OR financial_status<>'VERIFIED') END AS financial_problems
+                FROM history GROUP BY source
+                """).param("order", order).param("requireOperation", true).param("financial", financial)
+                .query((rs, n) -> new Reconciled(rs.getObject("source", Long.class), rs.getBigDecimal("received"),
+                        rs.getLong("quantity_problems"), rs.getLong("legacy"), rs.getBigDecimal("verified_value"),
+                        rs.getLong("financial_problems"))).list();
+    }
+
+    public record TraceRow(Long source, long receipt, Long receiptLine, Long movement, BigDecimal quantity,
+                           String quantityStatus, String financialStatus, BigDecimal appliedValue) {}
+    public record TracePage(List<TraceRow> rows, int page, int size, long totalElements) {}
+
+    public TracePage trace(long order, long warehouse, Long receipt, int page, int size,
+                           boolean inventory, boolean financial) {
+        String where = " FROM history WHERE warehouse_id=:warehouse AND receipt_id IS NOT NULL"
+                + " AND (:receipt::bigint IS NULL OR receipt_id=:receipt)";
+        long count = traceQuery("SELECT count(*)" + where, order, warehouse, receipt).query(Long.class).single();
+        var rows = traceQuery("""
+                SELECT source, receipt_id, receipt_line_id, quantity, quantity_status,
+                       CASE WHEN :inventory THEN movement_id END AS visible_movement,
+                       CASE WHEN :financial THEN financial_status END AS visible_value_status,
+                       CASE WHEN :financial AND quantity_status='VERIFIED' AND financial_status='VERIFIED'
+                            THEN value_delta END AS visible_value
+                """ + where + """
+                 ORDER BY source NULLS LAST, receipt_id, receipt_line_id NULLS LAST, movement_id NULLS LAST
+                 LIMIT :size OFFSET :offset
+                """, order, warehouse, receipt).param("inventory", inventory).param("financial", financial)
+                .param("size", size).param("offset", (long) page * size).query((rs, n) -> new TraceRow(
+                        rs.getObject("source", Long.class), rs.getLong("receipt_id"), rs.getObject("receipt_line_id", Long.class),
+                        rs.getObject("visible_movement", Long.class), rs.getBigDecimal("quantity"),
+                        rs.getString("quantity_status"), rs.getString("visible_value_status"), rs.getBigDecimal("visible_value")))
+                .list();
+        return new TracePage(rows, page, size, count);
+    }
+
+    private JdbcClient.StatementSpec traceQuery(String select, long order, long warehouse, Long receipt) {
+        return jdbc.sql(HISTORY + select).param("order", order).param("requireOperation", true)
+                .param("warehouse", warehouse).param("receipt", receipt);
     }
 
     private static OffsetDateTime utc(Instant date) {

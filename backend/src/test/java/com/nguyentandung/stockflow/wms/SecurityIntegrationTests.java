@@ -206,7 +206,7 @@ class SecurityIntegrationTests {
         var handlers = mappings.getHandlerMethods().entrySet().stream()
                 .filter(entry -> entry.getKey().getPatternValues().stream().anyMatch(path -> path.startsWith("/api/v1/")))
                 .toList();
-        assertThat(handlers).hasSize(92).allSatisfy(entry -> {
+        assertThat(handlers).hasSize(93).allSatisfy(entry -> {
             Class<?> controller = entry.getValue().getBeanType();
             assertThat(controller.getPackageName()).isIn(
                     "com.nguyentandung.stockflow.wms.auth.api", "com.nguyentandung.stockflow.wms.catalog.api",
@@ -239,7 +239,7 @@ class SecurityIntegrationTests {
                 .containsExactlyInAnyOrder("GET /api/v1/purchase-orders", "GET /api/v1/purchase-orders/{id}",
                         "POST /api/v1/purchase-orders", "PATCH /api/v1/purchase-orders/{id}",
                         "POST /api/v1/purchase-orders/{id}/submit", "POST /api/v1/purchase-orders/{id}/approve",
-                        "POST /api/v1/purchase-orders/{id}/cancel");
+                        "POST /api/v1/purchase-orders/{id}/cancel", "GET /api/v1/purchase-orders/{id}/fulfillment");
         assertThat(handlers.stream()
                 .filter(entry -> entry.getValue().getBeanType().getPackageName().endsWith(".receiving.api")
                         || (entry.getKey().getPatternValues().contains("/api/v1/inventory/batches")

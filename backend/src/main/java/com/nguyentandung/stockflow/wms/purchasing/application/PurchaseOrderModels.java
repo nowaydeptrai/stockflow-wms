@@ -22,7 +22,8 @@ public final class PurchaseOrderModels {
         }
     }
 
-    public record Update(@NotNull @PositiveOrZero Long version, @Positive Long warehouseId,
+    public record Update(@NotNull @PositiveOrZero @Digits(integer = 19, fraction = 0)
+                         @DecimalMax("9223372036854775807") BigDecimal version, @Positive Long warehouseId,
                          @Positive Long supplierId, LocalDate expectedDeliveryOn,
                          @Size(max = 2000) String note, Boolean clearExpectedDeliveryOn, Boolean clearNote,
                          @Size(max = 200) List<@NotNull @Valid LineChange> lines,

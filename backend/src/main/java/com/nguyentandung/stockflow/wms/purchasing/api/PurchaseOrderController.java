@@ -3,6 +3,7 @@ package com.nguyentandung.stockflow.wms.purchasing.api;
 import static com.nguyentandung.stockflow.wms.purchasing.application.PurchaseOrderModels.*;
 
 import com.nguyentandung.stockflow.wms.purchasing.application.PurchaseOrderService;
+import com.nguyentandung.stockflow.wms.purchasing.application.PurchaseFulfillmentService;
 import com.nguyentandung.stockflow.wms.shared.persistence.DocumentStatus;
 import com.nguyentandung.stockflow.wms.shared.response.ApiResponse;
 import jakarta.validation.Valid;
@@ -23,9 +24,11 @@ class PurchaseOrderController {
     private static final Set<String> FILTERS = Set.of("warehouseId", "supplierId", "status", "code",
             "createdFrom", "createdBefore", "page", "size", "sort");
     private final PurchaseOrderService orders;
+    private final PurchaseFulfillmentService fulfillment;
 
-    PurchaseOrderController(PurchaseOrderService orders) {
+    PurchaseOrderController(PurchaseOrderService orders, PurchaseFulfillmentService fulfillment) {
         this.orders = orders;
+        this.fulfillment = fulfillment;
     }
 
     @GetMapping
@@ -49,6 +52,20 @@ class PurchaseOrderController {
     @GetMapping("/{id}")
     ApiResponse<Detail> get(@PathVariable @Positive long id) {
         return ok(orders.get(id));
+    }
+
+    @GetMapping("/{id}/fulfillment")
+    ApiResponse<PurchaseFulfillmentService.View> fulfillment(
+            @PathVariable @Positive long id,
+            @RequestParam(required = false) @Positive Long receiptId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+            @RequestParam MultiValueMap<String, String> parameters) {
+        if (parameters.entrySet().stream().anyMatch(entry -> !Set.of("receiptId", "page", "size").contains(entry.getKey())
+                || entry.getValue().size() != 1 || entry.getValue().getFirst().isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported or repeated fulfillment parameter");
+        }
+        return ok(fulfillment.get(id, receiptId, page, size));
     }
 
     @PostMapping
