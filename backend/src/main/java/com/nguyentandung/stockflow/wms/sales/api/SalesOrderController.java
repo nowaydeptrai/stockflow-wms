@@ -1,0 +1,83 @@
+package com.nguyentandung.stockflow.wms.sales.api;
+
+import static com.nguyentandung.stockflow.wms.sales.application.SalesOrderModels.*;
+
+import com.nguyentandung.stockflow.wms.sales.application.SalesOrderService;
+import com.nguyentandung.stockflow.wms.shared.persistence.DocumentStatus;
+import com.nguyentandung.stockflow.wms.shared.response.ApiResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import java.net.URI;
+import java.time.Instant;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping(SalesOrderController.PATH)
+class SalesOrderController {
+    static final String PATH = "/api/v1/sales-orders";
+    private static final Set<String> FILTERS = Set.of("warehouseId", "customerId", "status", "code",
+            "createdFrom", "createdBefore", "page", "size", "sort");
+    private final SalesOrderService orders;
+
+    SalesOrderController(SalesOrderService orders) {
+        this.orders = orders;
+    }
+
+    @GetMapping
+    ApiResponse<Page> list(@RequestParam(required = false) @Positive Long warehouseId,
+                           @RequestParam(required = false) @Positive Long customerId,
+                           @RequestParam(required = false) DocumentStatus status,
+                           @RequestParam(required = false) @Size(max = 60) String code,
+                           @RequestParam(required = false) Instant createdFrom,
+                           @RequestParam(required = false) Instant createdBefore,
+                           @RequestParam(defaultValue = "0") @Min(0) int page,
+                           @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+                           @RequestParam(defaultValue = "createdAt,desc") String sort,
+                           @RequestParam MultiValueMap<String, String> parameters) {
+        if (parameters.entrySet().stream().anyMatch(e -> !FILTERS.contains(e.getKey()) || e.getValue().size() != 1 || e.getValue().getFirst().isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported or repeated sales order parameter");
+        }
+        return ok(orders.list(new Filter(warehouseId, customerId, status, code, createdFrom, createdBefore,
+                page, size, sort)));
+    }
+
+    @GetMapping("/{id}")
+    ApiResponse<Detail> get(@PathVariable @Positive long id) {
+        return ok(orders.get(id));
+    }
+
+    @PostMapping
+    ResponseEntity<ApiResponse<Detail>> create(@Valid @RequestBody Create request) {
+        var order = orders.create(request);
+        return ResponseEntity.created(URI.create(PATH + "/" + order.order().id())).body(ok(order));
+    }
+
+    @PatchMapping("/{id}")
+    ApiResponse<Detail> update(@PathVariable @Positive long id, @Valid @RequestBody Update request) {
+        return ok(orders.update(id, request));
+    }
+
+    @PostMapping("/{id}/submit")
+    ApiResponse<Detail> submit(@PathVariable @Positive long id, @Valid @RequestBody Transition request) {
+        return ok(orders.submit(id, request));
+    }
+
+    @PostMapping("/{id}/approve")
+    ApiResponse<Detail> approve(@PathVariable @Positive long id, @Valid @RequestBody Transition request) {
+        return ok(orders.approve(id, request));
+    }
+
+    @PostMapping("/{id}/cancel")
+    ApiResponse<Detail> cancel(@PathVariable @Positive long id, @Valid @RequestBody Cancel request) {
+        return ok(orders.cancel(id, request));
+    }
+
+    private <T> ApiResponse<T> ok(T value) {
+        return ApiResponse.success("Success", value);
+    }
+}

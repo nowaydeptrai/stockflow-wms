@@ -206,12 +206,13 @@ class SecurityIntegrationTests {
         var handlers = mappings.getHandlerMethods().entrySet().stream()
                 .filter(entry -> entry.getKey().getPatternValues().stream().anyMatch(path -> path.startsWith("/api/v1/")))
                 .toList();
-        assertThat(handlers).hasSize(93).allSatisfy(entry -> {
+        assertThat(handlers).hasSize(103).allSatisfy(entry -> {
             Class<?> controller = entry.getValue().getBeanType();
             assertThat(controller.getPackageName()).isIn(
                     "com.nguyentandung.stockflow.wms.auth.api", "com.nguyentandung.stockflow.wms.catalog.api",
                     "com.nguyentandung.stockflow.wms.warehouse.api", "com.nguyentandung.stockflow.wms.inventory.api",
-                    "com.nguyentandung.stockflow.wms.purchasing.api", "com.nguyentandung.stockflow.wms.receiving.api");
+                    "com.nguyentandung.stockflow.wms.purchasing.api", "com.nguyentandung.stockflow.wms.receiving.api",
+                    "com.nguyentandung.stockflow.wms.sales.api");
             assertThat(Arrays.stream(controller.getDeclaredFields()).map(Field::getType).toList())
                     .noneMatch(type -> type.getPackageName().contains(".infrastructure")
                             || type.getName().startsWith("org.springframework.jdbc")
@@ -219,6 +220,17 @@ class SecurityIntegrationTests {
         });
         assertThat(handlers.stream().filter(entry ->
                 entry.getValue().getBeanType().getPackageName().endsWith(".auth.api"))).hasSize(20);
+        assertThat(handlers.stream()
+                .filter(entry -> entry.getValue().getBeanType().getPackageName().endsWith(".sales.api"))
+                .flatMap(entry -> entry.getKey().getMethodsCondition().getMethods().stream()
+                        .flatMap(method -> entry.getKey().getPatternValues().stream().map(path -> method + " " + path)))
+                .toList())
+                .containsExactlyInAnyOrder("GET /api/v1/sales-orders", "GET /api/v1/sales-orders/{id}",
+                        "POST /api/v1/sales-orders", "PATCH /api/v1/sales-orders/{id}",
+                        "POST /api/v1/sales-orders/{id}/submit", "POST /api/v1/sales-orders/{id}/approve",
+                        "POST /api/v1/sales-orders/{id}/cancel",
+                        "GET /api/v1/sales-orders/{id}/reservations", "POST /api/v1/sales-orders/{id}/reservations",
+                        "POST /api/v1/sales-orders/{id}/reservations/{reservationId}/release");
         var inventory = handlers.stream().filter(entry ->
                 entry.getValue().getBeanType().getPackageName().endsWith(".inventory.api")
                 && entry.getKey().getMethodsCondition().getMethods()

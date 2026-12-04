@@ -133,7 +133,8 @@ public class ReservationService {
             if (!action.equals(previous.get().action()) || (release != null && id != release)) {
                 throw conflict();
             }
-            var row = locked(owner, id);
+            var row = reservations.reservation(id, owner.balanceId(), owner.salesOrderItemId())
+                    .orElseThrow(ReservationService::conflict);
             if (row.quantity().compareTo(quantity) != 0) {
                 throw conflict();
             }

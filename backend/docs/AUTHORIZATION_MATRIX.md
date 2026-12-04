@@ -57,6 +57,8 @@ Role assignment grants the permissions listed below. Roles combine by union and 
 | `PURCHASE_ORDER_CANCEL` | ✓ |  |  |  |  |  |
 | `PURCHASE_COST_READ` | ✓ |  |  |  | ✓ |  |
 | `PURCHASE_PRICE_WRITE` | ✓ |  |  |  |  |  |
+| `SALES_PRICE_READ` | ✓ |  |  |  | ✓ |  |
+| `SALES_PRICE_WRITE` | ✓ |  |  |  |  |  |
 | `GOODS_RECEIPT_READ` | ✓ | ✓ | ✓ | ✓ | ✓ |  |
 | `GOODS_RECEIPT_CREATE` | ✓ | ✓ | ✓ | ✓ |  |  |
 | `GOODS_RECEIPT_UPDATE` | ✓ | ✓ | ✓ | ✓ |  |  |
@@ -130,5 +132,11 @@ Phase 7.4 posting and replay require both GOODS_RECEIPT_READ and GOODS_RECEIPT_C
 Phase 7.5 fulfillment requires PURCHASE_ORDER_READ and active warehouse scope. GOODS_RECEIPT_READ adds receipt trace and permits a receiptId trace selector. INVENTORY_READ independently governs movement identity within that trace. PURCHASE_COST_READ adds historical value and separate financial evidence status. Financial-only discrepancies cannot change the nonfinancial projection. [Fulfillment API](API_PURCHASE_FULFILLMENT.md)
 
 The Phase 7.6 audit checks both the default-grant registry and route-level effective authorization with isolated PostgreSQL. [Purchasing security audit](PURCHASING_SECURITY_AUDIT_REPORT.md)
+
+Phase 8.1 adds SALES_PRICE_READ to ADMIN and ACCOUNTANT, and SALES_PRICE_WRITE to ADMIN. Sales order reads and drafts use existing sales document grants and active warehouse scope. Commercial changes require sales price write even when made through unit or product changes, while sales price read is separately required for the financial projection. [Sales Order contract](SALES_API_DESIGN.md#phase-81-request-and-response-contract)
+
+Phase 8.2 uses SALES_ORDER_UPDATE plus UNIT_READ and PRODUCT_READ for submission, SALES_ORDER_APPROVE for approval and SALES_ORDER_CANCEL for cancellation. Supported cancellation releases additionally require SALES_ORDER_READ and INVENTORY_RESERVE. Lifecycle responses keep document and price visibility independent. Existing role grants are unchanged. [Sales lifecycle contract](SALES_API_DESIGN.md#phase-82-lifecycle-requests)
+
+Phase 8.3 allocation listing, creation, release and replay require SALES_ORDER_READ plus INVENTORY_RESERVE in the current active order warehouse. The intersection of default grants is ADMIN, WAREHOUSE_MANAGER and STOREKEEPER. Responses have no financial fields. Existing role grants are unchanged. [Allocation API](SALES_API_DESIGN.md#phase-83-allocation-requests)
 
 Phase 7.8 retains these grants and records the complete release route inventory and persistent verification boundary. [Task 7 acceptance](TASK7_FINAL_ACCEPTANCE_REPORT.md)

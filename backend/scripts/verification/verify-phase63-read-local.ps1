@@ -1,4 +1,4 @@
-param([switch]$PreflightOnly, [ValidateSet('63','64','65','66','67','68','71','72','73','74','75','76','77','78')][string]$Phase = '63')
+param([switch]$PreflightOnly, [ValidateSet('63','64','65','66','67','68','71','72','73','74','75','76','77','78','81','82','83')][string]$Phase = '63')
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -6,12 +6,13 @@ $base = 'http://127.0.0.1:8080'
 $api = '/api/v1/inventory'
 $backend = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $run = "P$Phase-" + [guid]::NewGuid().ToString('N').Substring(0, 12).ToUpperInvariant()
-$purchasing = $Phase -in @('71','72','73','74','75','76','77','78')
-$task = if ($purchasing) { 'task7' } else { 'task6' }
+$sales = $Phase -in @('81','82','83')
+$purchasing = $Phase -in @('71','72','73','74','75','76','77','78','81','82','83')
+$task = if ($sales) { 'task8' } elseif ($purchasing) { 'task7' } else { 'task6' }
 $log = Join-Path $backend "logs/$task-phase$Phase-$run.log"
-$migration = if ($Phase -eq '63') { 26 } elseif ($Phase -eq '71') { 28 } elseif ($Phase -eq '72') { 29 } elseif ($Phase -eq '73') { 30 } elseif ($Phase -in @('74','75','76','77','78')) { 31 } else { 27 }
-$tableCount = if ($Phase -eq '63') { 38 } elseif ($Phase -in @('74','75','76','77','78')) { 40 } else { 39 }
-$permissionCount = if ($purchasing) { 69 } else { 67 }
+$migration = if ($Phase -in @('82','83')) { 33 } elseif ($sales) { 32 } elseif ($Phase -eq '63') { 26 } elseif ($Phase -eq '71') { 28 } elseif ($Phase -eq '72') { 29 } elseif ($Phase -eq '73') { 30 } elseif ($Phase -in @('74','75','76','77','78','81','82','83')) { 31 } else { 27 }
+$tableCount = if ($Phase -eq '63') { 38 } elseif ($Phase -in @('74','75','76','77','78','81','82','83')) { 40 } else { 39 }
+$permissionCount = if ($sales) { 71 } elseif ($purchasing) { 69 } else { 67 }
 $inventoryTables = @('batches','stock_balances','stock_movements','stock_reservations',
                      'inventory_valuations','stock_posting_evidence','inventory_valuation_currency')
 if ($Phase -ne '63') { $inventoryTables += 'stock_reservation_operations' }
@@ -19,8 +20,11 @@ $fingerprintTables = $inventoryTables
 if ($purchasing) {
     $fingerprintTables += @('purchase_orders','purchase_order_items','goods_receipts','goods_receipt_items','document_sequences')
 }
-if ($Phase -in @('74','75','76','77','78')) {
+if ($Phase -in @('74','75','76','77','78','81','82','83')) {
     $fingerprintTables += 'goods_receipt_posting_operations'
+}
+if ($sales) {
+    $fingerprintTables += @('sales_orders','sales_order_items','goods_issues','goods_issue_items')
 }
 $token = $null
 $state = $null
@@ -78,32 +82,41 @@ function CheckFields($row, [string[]]$fields, [string]$label) {
              (@($fields | Sort-Object) -join '|')) "$label field allowlist"
 }
 
-if ($purchasing) { Record "Phase 7.$($Phase.Substring(1)) run $run" } else { Record "Phase 6.$($Phase.Substring(1)) run $run" }
+if ($sales) { Record "Phase 8.$($Phase.Substring(1)) run $run" } elseif ($purchasing) { Record "Phase 7.$($Phase.Substring(1)) run $run" } else { Record "Phase 6.$($Phase.Substring(1)) run $run" }
 Record "Sanitized log $log"
 try {
     Require ((Check 'Initial loopback health' '/actuator/health' 200).status -eq 'UP') 'Initial backend UP'
     $null = Check 'Anonymous inventory access' "$api/balances" 401
-    if ($Phase -in @('66','67','68','71','72','73','74','75','76','77','78')) {
+    if ($Phase -in @('66','67','68','71','72','73','74','75','76','77','78','81','82','83')) {
         $null = Check 'Anonymous valuation access' "$api/valuations" 401
     }
     if ($purchasing) {
         $null = Check 'Anonymous purchase order access' '/api/v1/purchase-orders' 401
     }
-    if ($Phase -in @('72','73','74','75','76','77','78')) {
+    if ($Phase -in @('72','73','74','75','76','77','78','81','82','83')) {
         $null = Check 'Anonymous purchase order submission denied' '/api/v1/purchase-orders/9223372036854775807/submit' 401 $false 'POST' '{"version":0}'
     }
-    if ($Phase -in @('73','74','75','76','77','78')) {
+    if ($Phase -in @('73','74','75','76','77','78','81','82','83')) {
         $null = Check 'Anonymous goods receipt access' '/api/v1/goods-receipts' 401
         $null = Check 'Anonymous batch registration denied' "$api/batches" 401 $false 'POST' '{"warehouseId":1,"productId":1,"batchNumber":"probe"}'
     }
-    if ($Phase -in @('74','75','76','77','78')) {
+    if ($Phase -in @('74','75','76','77','78','81','82','83')) {
         $postProbe = '/api/v1/goods-receipts/9223372036854775807/post'
         $postingHeaders = @{'Idempotency-Key' = [guid]::NewGuid().ToString()}
         $null = Check 'Anonymous posting denied' $postProbe 401 $false 'POST' '{"version":0}' $postingHeaders
     }
-    if ($Phase -in @('75','76','77','78')) {
+    if ($Phase -in @('75','76','77','78','81','82','83')) {
         $fulfillmentProbe = '/api/v1/purchase-orders/9223372036854775807/fulfillment'
         $null = Check 'Anonymous fulfillment denied' $fulfillmentProbe 401
+    }
+    if ($sales) {
+        $null = Check 'Anonymous sales order denied' '/api/v1/sales-orders' 401
+        if ($Phase -in @('82','83')) {
+            $null = Check 'Anonymous sales submission denied' '/api/v1/sales-orders/9223372036854775807/submit' 401 $false 'POST' '{"version":0}'
+        }
+    }
+    if ($Phase -eq '83') {
+        $null = Check 'Anonymous sales allocations denied' '/api/v1/sales-orders/9223372036854775807/reservations' 401
     }
     $step = 'PostgreSQL identity and schema'
     $binding = @(& docker.exe port stockflow-db 5432/tcp 2>$null)
@@ -134,6 +147,48 @@ try {
         Require ($me.id -eq 20 -and $me.username -ceq 'admin' -and $me.roles -contains 'ADMIN') 'Existing administrator admin ID 20'
         Require (@('INVENTORY_READ','BATCH_READ','WAREHOUSE_ACCESS_GLOBAL','INVENTORY_COST_READ' |
             Where-Object { $me.permissions -notcontains $_ }).Count -eq 0) 'Effective inventory, batch, financial and warehouse grants'
+        if ($sales) {
+            $salesApi = '/api/v1/sales-orders'
+            Require (@('SALES_ORDER_READ','SALES_ORDER_CREATE','SALES_ORDER_UPDATE','SALES_PRICE_READ','SALES_PRICE_WRITE' |
+                Where-Object { $me.permissions -notcontains $_ }).Count -eq 0) 'Approved effective sales order grants'
+            $page = (Check 'Scoped sales order list' $salesApi 200 $true).data
+            CheckFields $page @('content','page','size','totalElements') 'Sales page'
+            $activeSalesWarehouses = Db "SELECT count(*) FROM warehouses WHERE status='ACTIVE' AND deleted_at IS NULL"
+            if ($activeSalesWarehouses -ceq '0') {
+                Require ($page.content.Count -eq 0 -and $page.totalElements -eq 0) 'Empty sales order scope'
+            }
+            $missingSale = "$salesApi/9223372036854775807"
+            $null = Check 'Missing sales order detail' $missingSale 404 $true
+            $null = Check 'Sales financial selector rejected' "${salesApi}?unitPrice=1" 400 $true
+            $null = Check 'Fractional sales version rejected' $missingSale 400 $true 'PATCH' '{"version":0.9}'
+            $null = Check 'Missing sales draft rejected' $missingSale 404 $true 'PATCH' '{"version":0}'
+            if ($Phase -in @('82','83')) {
+                Require (@('SALES_ORDER_APPROVE','SALES_ORDER_CANCEL','UNIT_READ','PRODUCT_READ','INVENTORY_RESERVE' |
+                    Where-Object { $me.permissions -notcontains $_ }).Count -eq 0) 'Approved sales lifecycle and release grants'
+                $null = Check 'Missing sales submission rejected' "$missingSale/submit" 404 $true 'POST' '{"version":0}'
+                $null = Check 'Missing sales approval rejected' "$missingSale/approve" 404 $true 'POST' '{"version":0}'
+                $null = Check 'Missing sales cancellation rejected' "$missingSale/cancel" 404 $true 'POST' '{"version":0,"reason":"Verification"}'
+                $null = Check 'Blank sales cancellation reason rejected' "$missingSale/cancel" 400 $true 'POST' '{"version":0,"reason":" "}'
+                $null = Check 'Fractional sales transition rejected' "$missingSale/submit" 400 $true 'POST' '{"version":0.9}'
+            }
+            if ($Phase -eq '83') {
+                $allocationProbe = "$missingSale/reservations"
+                $releaseProbe = "$allocationProbe/9223372036854775807/release"
+                $payload = '{"salesOrderLineId":9223372036854775807,"balanceId":9223372036854775807,"baseQuantity":1}'
+                $allocationKey = @{'Idempotency-Key' = [guid]::NewGuid().ToString()}
+                $null = Check 'Missing sales allocations rejected' $allocationProbe 404 $true
+                $null = Check 'Invalid allocation page rejected' "${allocationProbe}?size=101" 400 $true
+                $null = Check 'Missing allocation UUID rejected' $allocationProbe 400 $true 'POST' $payload
+                $null = Check 'Malformed allocation UUID rejected' $allocationProbe 400 $true 'POST' $payload @{'Idempotency-Key'='invalid'}
+                $null = Check 'Missing release UUID rejected' $releaseProbe 400 $true 'POST'
+                $null = Check 'Missing allocation source rejected' $allocationProbe 404 $true 'POST' $payload $allocationKey
+                $null = Check 'Missing release source rejected' $releaseProbe 404 $true 'POST' '' $allocationKey
+            }
+            $inactiveSalesWarehouse = Db "SELECT min(id) FROM warehouses WHERE status='INACTIVE' AND deleted_at IS NULL"
+            if ($inactiveSalesWarehouse) {
+                $null = Check 'Inactive sales warehouse denied' "${salesApi}?warehouseId=$inactiveSalesWarehouse" 403 $true
+            }
+        }
         if ($purchasing) {
             $orderApi = '/api/v1/purchase-orders'
             Require (@('PURCHASE_ORDER_READ','PURCHASE_ORDER_CREATE','PURCHASE_ORDER_UPDATE','PURCHASE_COST_READ','PURCHASE_PRICE_WRITE' |
@@ -150,18 +205,18 @@ try {
             }
             $null = Check 'Financial purchase order selector denied' "${orderApi}?sort=unitPrice,asc" 400 $true
             $null = Check 'Invalid purchase order page size denied' "${orderApi}?size=101" 400 $true
-            if ($Phase -in @('75','76','77','78')) {
+            if ($Phase -in @('75','76','77','78','81','82','83')) {
                 $null = Check 'Missing fulfillment order' $fulfillmentProbe 404 $true
                 $null = Check 'Invalid fulfillment page size' "${fulfillmentProbe}?size=101" 400 $true
                 $null = Check 'Unsupported financial fulfillment selector' "${fulfillmentProbe}?sort=verifiedAcquisitionValue" 400 $true
-                if ($Phase -in @('76','77','78')) {
+                if ($Phase -in @('76','77','78','81','82','83')) {
                     $null = Check 'Fractional draft version denied' "$orderApi/9223372036854775807" 400 $true 'PATCH' '{"version":0.9}'
                 }
                 if ($purchasePage.content.Count -gt 0) {
                     $null = Check 'Existing scoped fulfillment' "$orderApi/$orderId/fulfillment" 200 $true
                 }
             }
-            if ($Phase -in @('72','73','74','75','76','77','78')) {
+            if ($Phase -in @('72','73','74','75','76','77','78','81','82','83')) {
                 Require (@('PURCHASE_ORDER_APPROVE','PURCHASE_ORDER_CANCEL' |
                     Where-Object { $me.permissions -notcontains $_ }).Count -eq 0) 'Effective lifecycle grants'
                 $missing = "$orderApi/9223372036854775807"
@@ -173,10 +228,10 @@ try {
         }
         $product = Db 'SELECT min(id) FROM products WHERE deleted_at IS NULL'
         $inactive = Db "SELECT min(id) FROM warehouses WHERE status='INACTIVE' AND deleted_at IS NULL"
-        if ($Phase -in @('72','73','74','75','76','77','78') -and $inactive) {
+        if ($Phase -in @('72','73','74','75','76','77','78','81','82','83') -and $inactive) {
             $null = Check 'Inactive purchase order warehouse denied' "${orderApi}?warehouseId=$inactive" 403 $true
         }
-        if ($Phase -in @('73','74','75','76','77','78')) {
+        if ($Phase -in @('73','74','75','76','77','78','81','82','83')) {
             $receiptApi = '/api/v1/goods-receipts'
             Require (@('GOODS_RECEIPT_CREATE','GOODS_RECEIPT_READ','GOODS_RECEIPT_UPDATE','GOODS_RECEIPT_APPROVE','BATCH_MANAGE' |
                 Where-Object { $me.permissions -notcontains $_ }).Count -eq 0) 'Effective receipt and batch registration grants'
@@ -196,7 +251,7 @@ try {
             $null = Check 'Financial goods receipt selector denied' "${receiptApi}?sort=baseUnitCost,desc" 400 $true
             $null = Check 'Invalid batch warehouse input denied' "$api/batches" 400 $true 'POST' '{"warehouseId":0,"productId":1,"batchNumber":"probe"}'
             $null = Check 'Missing receipt source denied' $receiptApi 404 $true 'POST' '{"purchaseOrderId":9223372036854775807}'
-            if ($Phase -in @('74','75','76','77','78')) {
+            if ($Phase -in @('74','75','76','77','78','81','82','83')) {
                 Require ($me.permissions -contains 'GOODS_RECEIPT_COMPLETE') 'Effective receipt completion grant'
                 $postProbe = "$receiptApi/9223372036854775807/post"
                 $null = Check 'Missing posting UUID denied' $postProbe 400 $true 'POST' '{"version":0}'
@@ -237,7 +292,7 @@ try {
         if ($Phase -ne '63') {
             $null = Check 'Public reservation mutation unavailable' "$api/reservations" 404 $true 'POST'
         }
-        if ($Phase -in @('65','66','67','68','71','72','73','74','75','76','77','78')) {
+        if ($Phase -in @('65','66','67','68','71','72','73','74','75','76','77','78','81','82','83')) {
             $movementPage = (Check 'Authenticated movement ledger' "$api/movements" 200 $true).data
             CheckFields $movementPage @('content','page','size','totalElements','totalPages') 'movement page'
             $movementFields = @('id','productId','warehouseId','locationId','batchId','movementType','direction',
@@ -260,7 +315,7 @@ try {
             $null = Check 'Financial movement sort denied' "$api/movements?sort=unitCost,desc" 400 $true
             $null = Check 'Financial movement filter denied' "$api/movements?valueDelta=0" 400 $true
         }
-        if ($Phase -in @('66','67','68','71','72','73','74','75','76','77','78')) {
+        if ($Phase -in @('66','67','68','71','72','73','74','75','76','77','78','81','82','83')) {
             $valuation = (Check 'Authenticated valuations' "$api/valuations" 200 $true).data
             CheckFields $valuation @('content','page','size','totalElements','totalPages') 'valuation page'
             foreach ($row in $valuation.content) {
@@ -294,20 +349,26 @@ try {
         try {
             $null = Check 'Verification session logout' '/api/v1/auth/logout' 200 $true 'POST'
             $null = Check 'Revoked bearer rejected' "$api/batches" 401 $true
-            if ($Phase -in @('66','67','68','71','72','73','74','75','76','77','78')) {
+            if ($Phase -in @('66','67','68','71','72','73','74','75','76','77','78','81','82','83')) {
                 $null = Check 'Revoked bearer denied valuation' "$api/valuations" 401 $true
             }
             if ($purchasing) {
                 $null = Check 'Revoked bearer denied purchase orders' '/api/v1/purchase-orders' 401 $true
             }
-            if ($Phase -in @('73','74','75','76','77','78')) {
+            if ($Phase -in @('73','74','75','76','77','78','81','82','83')) {
                 $null = Check 'Revoked bearer denied goods receipts' '/api/v1/goods-receipts' 401 $true
             }
-            if ($Phase -in @('74','75','76','77','78')) {
+            if ($Phase -in @('74','75','76','77','78','81','82','83')) {
                 $null = Check 'Revoked bearer denied posting' $postProbe 401 $true 'POST' '{"version":0}' $postingHeaders
             }
-            if ($Phase -in @('75','76','77','78')) {
+            if ($Phase -in @('75','76','77','78','81','82','83')) {
                 $null = Check 'Revoked bearer denied fulfillment' $fulfillmentProbe 401 $true
+            }
+            if ($sales) {
+                $null = Check 'Revoked bearer denied sales orders' '/api/v1/sales-orders' 401 $true
+            }
+            if ($Phase -eq '83') {
+                $null = Check 'Revoked bearer denied sales allocations' '/api/v1/sales-orders/9223372036854775807/reservations' 401 $true
             }
             $step = 'Verification session family'
             Require ($family -and (Db "SELECT count(*) FILTER (WHERE revoked_at IS NOT NULL),count(*) FILTER (WHERE revoked_at IS NULL) FROM refresh_tokens WHERE user_id=20 AND family_id='$family'::uuid") -ceq

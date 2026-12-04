@@ -44,6 +44,10 @@ public interface WarehouseRepository extends JpaRepository<Warehouse, Long> {
                 select 1 from purchase_orders where warehouse_id = :id
                   and status in ('DRAFT', 'PENDING_APPROVAL', 'CONFIRMED')
                 union all
+                select 1 from sales_orders o where o.warehouse_id = :id and o.currency is not null
+                  and o.status in ('DRAFT', 'PENDING_APPROVAL', 'CONFIRMED')
+                  and not exists (select 1 from sales_order_items i where i.sales_order_id=o.id and i.order_unit_id is null)
+                union all
                 select 1 from goods_receipts where warehouse_id = :id
                   and status in ('DRAFT', 'PENDING_APPROVAL', 'CONFIRMED')
                 union all
