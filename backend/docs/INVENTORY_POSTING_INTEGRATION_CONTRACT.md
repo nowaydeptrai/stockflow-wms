@@ -64,3 +64,5 @@ Phase 7.3 supplies supported receipt headers and lines, including frozen entered
 Phase 7.4 completes purchasing receipts through the approved single-transaction caller. It passes the frozen entered quantity and unit, source IDs and warehouse to the existing receive operation, retaining Task 6 line identities and value evidence. Receiving owns document replay, aggregate over-receipt checks and final PO completion. [Canonical posting and replay contract](GOODS_RECEIPT_POSTING_CONTRACT.md)
 
 Phase 7.4 passed authenticated persistent acceptance. Phase 7.5 will read committed fulfillment from supported receipt, movement and immutable posting evidence using the same admission rules. Original posting replay stays historical. [Fulfillment and reconciliation readiness](PURCHASING_FULFILLMENT_READINESS.md)
+
+Phase 8.5 introduces authorized whole-reservation Goods Issue posting with transactional V35 document replay. The posting contract specifies existing permissions, Inventory lock coordination and evidence boundaries. [Goods Issue posting contract](GOODS_ISSUE_POSTING_CONTRACT.md)

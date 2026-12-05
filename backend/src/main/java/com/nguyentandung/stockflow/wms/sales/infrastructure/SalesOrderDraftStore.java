@@ -202,12 +202,16 @@ public class SalesOrderDraftStore {
         }
     }
 
+    public void lockOrderLines(long order) {
+        jdbc.sql("SELECT id FROM sales_order_items WHERE sales_order_id=:order ORDER BY id FOR UPDATE")
+                .param("order", order).query(Long.class).list();
+    }
+
     public void lockAllocationRows(long order, List<Allocation> rows) {
         if (rows.isEmpty()) {
             return;
         }
-        jdbc.sql("SELECT id FROM sales_order_items WHERE sales_order_id=:order ORDER BY id FOR UPDATE")
-                .param("order", order).query(Long.class).list();
+        lockOrderLines(order);
         jdbc.sql("""
                 SELECT id FROM stock_balances WHERE id IN (:ids)
                 ORDER BY warehouse_id,location_id,product_id,batch_id NULLS FIRST FOR UPDATE

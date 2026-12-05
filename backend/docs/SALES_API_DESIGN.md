@@ -55,3 +55,11 @@ All allocation routes require SALES_ORDER_READ, INVENTORY_RESERVE and active aut
 POST reservations requires one `salesOrderLineId`, `balanceId` and positive `baseQuantity` (14 integer digits and six fractional digits maximum). POST reservations/{reservationId}/release accepts no body and resolves the whole quantity from the owned reservation. Both require a single non-nil UUID in `Idempotency-Key`. They return HTTP 200 with `operationId` and the original `reservation` projection on success or authorized identical replay. They do not accept a document version or release reason. A new mutation requires CONFIRMED. Open linked DRAFT, PENDING_APPROVAL or CONFIRMED issues block first release. No financial fields appear.
 
 Malformed input returns 400, unauthenticated access 401, missing grants 403, missing or foreign resources 404, conflicting UUIDs, state, issue blockers or unsupported evidence 409, and insufficient availability or line capacity 422. An exact authorized retry can replay after the corresponding reservation state or order lifecycle has changed.
+
+## Phase 8.4 Goods Issue routes
+
+Seven Goods Issue routes provide scoped reads, draft writes and lifecycle transitions. The eighth route provides allocator-only preselection at POST /api/v1/sales-orders/{orderId}/reservations/{reservationId}/preselection. The three Phase 8.3 allocation route shapes and grants are preserved. [Goods Issue API](GOODS_ISSUE_API.md)
+
+Phase 8.5 introduces authorized whole-reservation Goods Issue posting with transactional V35 document replay. The posting contract specifies existing permissions, Inventory lock coordination and evidence boundaries. [Goods Issue posting contract](GOODS_ISSUE_POSTING_CONTRACT.md)
+
+Phase 8.6 documents the authorized read-only Sales Order fulfillment, evidence and trace contract. [Sales fulfillment API](API_SALES_FULFILLMENT.md)

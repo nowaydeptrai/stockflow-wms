@@ -140,3 +140,11 @@ Phase 8.2 uses SALES_ORDER_UPDATE plus UNIT_READ and PRODUCT_READ for submission
 Phase 8.3 allocation listing, creation, release and replay require SALES_ORDER_READ plus INVENTORY_RESERVE in the current active order warehouse. The intersection of default grants is ADMIN, WAREHOUSE_MANAGER and STOREKEEPER. Responses have no financial fields. Existing role grants are unchanged. [Allocation API](SALES_API_DESIGN.md#phase-83-allocation-requests)
 
 Phase 7.8 retains these grants and records the complete release route inventory and persistent verification boundary. [Task 7 acceptance](TASK7_FINAL_ACCEPTANCE_REPORT.md)
+
+## Phase 8.4 Goods Issue authorization
+
+Goods Issue scope is based on the active fulfillment warehouse. READ, CREATE, UPDATE and APPROVE independently guard operations. Submit requires UPDATE, UNIT_READ and PRODUCT_READ. DRAFT cancellation requires UPDATE. Pending or confirmed cancellation requires APPROVE. The handoff requires SALES_ORDER_READ and INVENTORY_RESERVE, recipient eligibility and active warehouse scope. Redemption rechecks issuer session and allocator authority as well as the recipient's current operation grant and scope. No new permissions or role grants were added. Goods Issue projections exclude financial data for every role. [Route and credential contract](GOODS_ISSUE_API.md)
+
+Phase 8.5 introduces authorized whole-reservation Goods Issue posting with transactional V35 document replay. The posting contract specifies existing permissions, Inventory lock coordination and evidence boundaries. [Goods Issue posting contract](GOODS_ISSUE_POSTING_CONTRACT.md)
+
+Phase 8.6 documents the authorized read-only Sales Order fulfillment, evidence and trace contract. [Sales fulfillment API](API_SALES_FULFILLMENT.md)

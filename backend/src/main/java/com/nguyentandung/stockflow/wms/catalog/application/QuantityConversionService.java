@@ -29,6 +29,11 @@ public class QuantityConversionService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public QuantityView convert(long fromId, long toId, Long productId, BigDecimal quantity) {
         UnitCatalogSupport.requireProductAuthority(productId, "PRODUCT_READ");
+        return resolveDocumentQuantity(fromId, toId, productId, quantity);
+    }
+
+    @Transactional(readOnly = true, propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public QuantityView resolveDocumentQuantity(long fromId, long toId, Long productId, BigDecimal quantity) {
         validateQuantity(quantity);
         var from = support.activeUnit(fromId);
         var product = productId == null ? null : support.activeProduct(productId);

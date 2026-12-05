@@ -78,3 +78,5 @@ For persisted batch IDs, use `BatchRules.validateForProduct(product, batch)` wit
 Phase 6.8 evidence and follow-up requirements are consolidated in the [Task 6 final acceptance report](TASK6_FINAL_ACCEPTANCE_REPORT.md).
 
 Phase 7.4 pre-acquires the complete receipt resource set before line posting, preserving the existing Inventory lock order. It locks the PO before the receipt, validates fulfillment under that lock, and invokes the existing Inventory service for all lines in one caller transaction. Pre-acquired pools and balances are used in deterministic key order. Replay uses immutable evidence with current active warehouse scope and skips catalog and economic work. [Whole-document lock design](GOODS_RECEIPT_POSTING_CONTRACT.md#e-whole-document-lock-order)
+
+Phase 8.5 introduces authorized whole-reservation Goods Issue posting with transactional V35 document replay. The posting contract specifies existing permissions, Inventory lock coordination and evidence boundaries. [Goods Issue posting contract](GOODS_ISSUE_POSTING_CONTRACT.md)

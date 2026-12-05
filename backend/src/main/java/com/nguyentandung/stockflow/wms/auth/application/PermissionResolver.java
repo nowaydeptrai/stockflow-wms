@@ -25,6 +25,11 @@ public class PermissionResolver {
         return rows.isEmpty() ? Optional.empty() : Optional.of(grants(rows));
     }
 
+    public Optional<AuthorizationGrants> resolveEligibleAccount(long userId) {
+        return users.findById(userId).filter(user -> user.canAuthenticate(Instant.now()))
+                .map(user -> resolveAccount(userId));
+    }
+
     AuthorizationGrants resolveAccount(long userId) {
         return grants(users.findRolePermissions(userId));
     }

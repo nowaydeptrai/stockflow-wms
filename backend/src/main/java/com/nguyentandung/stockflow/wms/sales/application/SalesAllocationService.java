@@ -107,7 +107,7 @@ public class SalesAllocationService {
             return operation(key, current, "RELEASED");
         }
         confirmed(locked);
-        if (allocations.hasOpenIssue(id)) {
+        if (allocations.hasUnresolvedOpenIssue(id) || allocations.hasCompetingIssueClaim(reservationId, null)) {
             throw conflict("Open goods issue prevents reservation release");
         }
         var result = inventory.release(new ReservationService.Transition(key,

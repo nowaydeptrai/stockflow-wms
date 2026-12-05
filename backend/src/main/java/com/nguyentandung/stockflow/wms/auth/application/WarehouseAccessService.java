@@ -37,6 +37,11 @@ public class WarehouseAccessService {
         }
     }
 
+    public boolean hasWarehouseGrants(long userId, AuthorizationGrants grants, long warehouseId, String... required) {
+        return grants.permissions().containsAll(java.util.List.of(required))
+                && resolve(userId, grants).warehouseIds().contains(warehouseId);
+    }
+
     WarehouseScope resolve(long userId, AuthorizationGrants grants) {
         boolean global = grants.hasGlobalWarehouseAccess();
         return new WarehouseScope(global, assignments.findActiveWarehouseIds(userId, global));

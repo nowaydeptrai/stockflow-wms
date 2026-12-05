@@ -63,11 +63,21 @@ public class SalesAllocationStore {
                 .param("id", key).query(Evidence.class).optional();
     }
 
-    public boolean hasOpenIssue(long order) {
+    public boolean hasCompetingIssueClaim(long reservation, Long ownLine) {
         return jdbc.sql("""
-                SELECT EXISTS (SELECT 1 FROM goods_issues i WHERE i.status IN ('DRAFT','PENDING_APPROVAL','CONFIRMED')
-                    AND (i.sales_order_id=:order OR EXISTS (
-                        SELECT 1 FROM goods_issue_items l WHERE l.goods_issue_id=i.id AND l.sales_order_id=:order)))
+                SELECT EXISTS (SELECT 1 FROM goods_issue_items WHERE reservation_id=:reservation AND live_claim
+                    AND (:ownLine::bigint IS NULL OR id<>:ownLine))
+                """).param("reservation", reservation).param("ownLine", ownLine).query(Boolean.class).single();
+    }
+
+    public boolean hasUnresolvedOpenIssue(long order) {
+        return jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM goods_issues g WHERE g.status IN ('DRAFT','PENDING_APPROVAL','CONFIRMED')
+                    AND (g.sales_order_id=:order OR EXISTS (
+                        SELECT 1 FROM goods_issue_items i WHERE i.goods_issue_id=g.id AND i.sales_order_id=:order))
+                    AND (NOT g.trusted_claims OR EXISTS (SELECT 1 FROM goods_issue_items i WHERE i.goods_issue_id=g.id
+                        AND (i.reservation_id IS NULL OR NOT i.live_claim))))
                 """).param("order", order).query(Boolean.class).single();
     }
 
