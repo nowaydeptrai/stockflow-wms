@@ -112,7 +112,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"username\":\"{{admin_username}}\",\"password\":\"{{admin_password}}\"}",
+              "raw": "{{login_json}}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -121,6 +121,15 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"login_json\", JSON.stringify({username: pm.environment.get(\"admin_username\"), password: pm.environment.get(\"admin_password\")}));"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -316,7 +325,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"username\":\"{{admin_username}}\",\"password\":\"{{admin_password}}\"}",
+              "raw": "{{login_json}}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -325,6 +334,15 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set(\"login_json\", JSON.stringify({username: pm.environment.get(\"admin_username\"), password: pm.environment.get(\"admin_password\")}));"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -665,6 +683,15 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"allocation_key\", pm.variables.replaceIn(\"{$guid}\"));"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -787,7 +814,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
-                  "if (pm.response.code === 201) pm.environment.set(\"goods_issue_id\", pm.response.json().data.issue.id);"
+                  "if (pm.response.code === 201) pm.environment.set(\"goods_issue_id\", pm.response.json().data.issue.id);",
+                  "if (pm.response.code === 201) pm.environment.unset(\"selection_credential\");"
                 ]
               }
             }
@@ -987,6 +1015,15 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"posting_key\", pm.variables.replaceIn(\"{$guid}\"));"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {
@@ -1192,6 +1229,15 @@
             }
           },
           "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set(\"release_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
             {
               "listen": "test",
               "script": {

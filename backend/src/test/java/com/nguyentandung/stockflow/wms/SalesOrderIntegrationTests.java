@@ -49,6 +49,7 @@ class SalesOrderIntegrationTests {
     GoodsIssuePostingStore fulfillmentPosting;
 
     private String admin;
+    private String loginAddress;
     private long warehouse;
     private long customer;
     private long unit;
@@ -56,8 +57,9 @@ class SalesOrderIntegrationTests {
 
     @BeforeEach
     void fixtures() throws Exception {
-        admin = login(account("ADMIN"));
         warehouse = id("insert into warehouses(code,name) values (?, 'Warehouse') returning id", code());
+        loginAddress = "2001:db8::" + Long.toHexString(warehouse);
+        admin = login(account("ADMIN"));
         customer = id("insert into customers(code,name) values (?, 'Customer') returning id", code());
         unit = id("insert into units(code,name) values (?, 'Each') returning id", code());
         product = id("insert into products(sku,name,base_unit_id) values (?, 'Product', ?) returning id", code(), unit);
@@ -2456,7 +2458,10 @@ class SalesOrderIntegrationTests {
 
     private String login(long user) throws Exception {
         String name = jdbc.queryForObject("select username from users where id=?", String.class, user);
-        return call(post("/api/v1/auth/login"), null, Map.of("username", name, "password", FIXTURE_PASSWORD), 200)
+        return call(post("/api/v1/auth/login").with(request -> {
+            request.setRemoteAddr(loginAddress);
+            return request;
+        }), null, Map.of("username", name, "password", FIXTURE_PASSWORD), 200)
                 .path("accessToken").asText();
     }
 

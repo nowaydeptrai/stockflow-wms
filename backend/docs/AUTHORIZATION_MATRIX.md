@@ -150,3 +150,5 @@ Phase 8.5 introduces authorized whole-reservation Goods Issue posting with trans
 Phase 8.6 documents the authorized read-only Sales Order fulfillment, evidence and trace contract. [Sales fulfillment API](API_SALES_FULFILLMENT.md)
 
 Phase 8.7 verifies the existing default grants and independent warehouse scope for all 20 Task 8 endpoints. The route matrix distinguishes the grants for initial posting, exact replay, credential issuance and redemption, and each fulfillment projection. [Task 8 security audit](SALES_SECURITY_AUTHORIZATION_AUDIT.md)
+
+Phase 8.9 consolidates the capability checks for all six system roles. The integrated journey exercises a scoped Warehouse Manager, an unassigned Storekeeper and an administrator. Sales price and Inventory cost projection remain independently authorized. [Final acceptance](TASK8_FINAL_ACCEPTANCE_REPORT.md)

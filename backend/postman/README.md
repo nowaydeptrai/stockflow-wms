@@ -70,3 +70,13 @@ Remove-Item -LiteralPath $runnerDirectory.FullName
 ```
 
 [Newman documentation](https://learning.postman.com/docs/reference/newman-cli/command-line-integration-with-newman/)
+
+## Task 8 acceptance collection
+
+Import `StockFlow-Task8.postman_collection.json` and `StockFlow-Task8-Local.postman_environment.json`. The collection covers all 20 Task 8 routes and separates the persistent-safe probes from the isolated write folders.
+
+- Run **Persistent-safe reads and rejections** against the loopback development server. Enter the administrator password as a local secret. The last probe verifies that logout revoked the same bearer and then clears the token. Use the Phase 89 PowerShell verifier for the authoritative persistent fingerprint comparison.
+- Run **Isolated Sales journey** against a disposable backend on a different loopback port. Enter the warehouse, customer, product, unit and existing valued balance IDs for a compatible fixture. Set `isolated_base_url` and `allow_isolated_mutations=true`. The folder acquires its own session, generates operation keys, carries the original key into exact replay, and clears the redeemed selection credential.
+- Run **Isolated cancellation and release examples** individually with a separate eligible unposted issue, unclaimed active reservation and unfulfilled order. Authenticate to that same disposable backend first and log out afterward. Supply their IDs and current versions. Leave secrets out of exported environments.
+
+Phase 8.9 checked all route patterns and scripts statically, then executed the four anonymous persistent-safe GET definitions over loopback HTTP with Python. The full mutation journey uses isolated PostgreSQL integration tests. [Acceptance evidence](../docs/TASK8_FINAL_ACCEPTANCE_REPORT.md)
