@@ -2,16 +2,19 @@ package com.nguyentandung.stockflow.wms.issuing.application;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.nguyentandung.stockflow.wms.shared.persistence.DocumentStatus;
+import com.nguyentandung.stockflow.wms.shared.request.ExactIdentifier;
+import com.nguyentandung.stockflow.wms.shared.request.ExactIdentifierDeserializer;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 public final class GoodsIssueModels {
     private GoodsIssueModels() {}
 
-    public record Create(@NotNull @Positive Long salesOrderId, Instant issuedAt,
+    public record Create(@ExactIdentifier @NotNull @Positive Long salesOrderId, Instant issuedAt,
                          @Size(max = 2000) String note, @Size(max = 200) List<@NotNull @Valid Change> lines) {
         @JsonAnySetter void unknown(String name, Object value) { throw invalid(); }
     }
@@ -20,12 +23,13 @@ public final class GoodsIssueModels {
                        @DecimalMax("9223372036854775807") BigDecimal version, Instant issuedAt,
                        @Size(max = 2000) String note, Boolean clearIssuedAt, Boolean clearNote,
                        @Size(max = 200) List<@NotNull @Valid Change> lines,
+                       @JsonDeserialize(contentUsing = ExactIdentifierDeserializer.class)
                        @Size(max = 200) List<@NotNull @Positive Long> removeLineIds) {
         @JsonAnySetter void unknown(String name, Object value) { throw invalid(); }
     }
 
-    public record Change(@Positive Long id, @Size(max = 4096) String credential,
-                         @NotNull @Positive Long enteredUnitId,
+    public record Change(@ExactIdentifier @Positive Long id, @Size(max = 4096) String credential,
+                         @ExactIdentifier @NotNull @Positive Long enteredUnitId,
                          @NotNull @Positive @Digits(integer = 14, fraction = 6) BigDecimal enteredQuantity) {
         @JsonAnySetter void unknown(String name, Object value) { throw invalid(); }
         @Override public String toString() { return "GoodsIssueChange[id=" + id + "]"; }
@@ -33,11 +37,12 @@ public final class GoodsIssueModels {
 
     public record Submit(@NotNull @PositiveOrZero @Digits(integer = 19, fraction = 0)
                          @DecimalMax("9223372036854775807") BigDecimal version,
+                         @JsonDeserialize(contentUsing = ExactIdentifierDeserializer.class)
                          @Size(max = 200) List<@NotNull @Positive Long> reviewedPackagingLineIds) {
         @JsonAnySetter void unknown(String name, Object value) { throw invalid(); }
     }
 
-    public record Select(@NotNull @Positive Long recipientUserId) {
+    public record Select(@ExactIdentifier @NotNull @Positive Long recipientUserId) {
         @JsonAnySetter void unknown(String name, Object value) { throw invalid(); }
     }
 

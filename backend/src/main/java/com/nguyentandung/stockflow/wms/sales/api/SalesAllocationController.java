@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.nguyentandung.stockflow.wms.sales.application.SalesAllocationService;
 import com.nguyentandung.stockflow.wms.sales.application.SalesAllocationService.Operation;
 import com.nguyentandung.stockflow.wms.sales.infrastructure.SalesAllocationStore.Page;
+import com.nguyentandung.stockflow.wms.shared.request.ExactIdentifier;
 import com.nguyentandung.stockflow.wms.shared.response.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Digits;
@@ -33,7 +34,8 @@ class SalesAllocationController {
         this.allocations = allocations;
     }
 
-    record Create(@NotNull @Positive Long salesOrderLineId, @NotNull @Positive Long balanceId,
+    record Create(@ExactIdentifier @NotNull @Positive Long salesOrderLineId,
+                  @ExactIdentifier @NotNull @Positive Long balanceId,
                   @NotNull @Positive @Digits(integer = 14, fraction = 6) BigDecimal baseQuantity) {
         @JsonAnySetter
         void unknown(String field, Object value) {

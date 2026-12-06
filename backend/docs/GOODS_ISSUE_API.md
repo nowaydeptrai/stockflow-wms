@@ -27,6 +27,8 @@ Send the credential only in the JSON line field over HTTPS. Keep it in transient
 
 One successful redemption consumes the credential, including after later draft removal or issue cancellation. A failed transaction leaves it unused. The existing append-only audit table stores the random redemption ID under a unique partial index. It holds no signed credential. A fresh handoff is required to claim a relinquished reservation again.
 
+The Phase 8.7 audit verifies token-purpose separation, live claim exclusivity, durable redemption and current warehouse and permission checks. Exact integer binding applies to recipient, source, unit and line IDs, including IDs in request arrays. Decimal numeric tokens return 400 before lookup. [Credential and route evidence](SALES_SECURITY_AUTHORIZATION_AUDIT.md)
+
 Stock backed by date-bearing batches remains ineligible for new claims under the existing Inventory operational expiry restriction. Historical records remain readable within scope.
 
 Phase 8.5 introduces authorized whole-reservation Goods Issue posting with transactional V35 document replay. The posting contract specifies existing permissions, Inventory lock coordination and evidence boundaries. [Goods Issue posting contract](GOODS_ISSUE_POSTING_CONTRACT.md)

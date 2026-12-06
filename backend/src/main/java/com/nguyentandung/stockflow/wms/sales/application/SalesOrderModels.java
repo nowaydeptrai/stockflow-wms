@@ -3,17 +3,21 @@ package com.nguyentandung.stockflow.wms.sales.application;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nguyentandung.stockflow.wms.shared.persistence.DocumentStatus;
+import com.nguyentandung.stockflow.wms.shared.request.ExactIdentifier;
+import com.nguyentandung.stockflow.wms.shared.request.ExactIdentifierDeserializer;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 public final class SalesOrderModels {
     private SalesOrderModels() {}
 
-    public record Create(@NotNull @Positive Long warehouseId, @NotNull @Positive Long customerId,
+    public record Create(@ExactIdentifier @NotNull @Positive Long warehouseId,
+                         @ExactIdentifier @NotNull @Positive Long customerId,
                          LocalDate requestedDeliveryOn, @Size(max = 2000) String note,
                          @Size(max = 200) List<@NotNull @Valid LineChange> lines) {
         @JsonAnySetter
@@ -23,10 +27,12 @@ public final class SalesOrderModels {
     }
 
     public record Update(@NotNull @PositiveOrZero @Digits(integer = 19, fraction = 0)
-                         @DecimalMax("9223372036854775807") BigDecimal version, @Positive Long warehouseId,
-                         @Positive Long customerId, LocalDate requestedDeliveryOn,
+                         @DecimalMax("9223372036854775807") BigDecimal version,
+                         @ExactIdentifier @Positive Long warehouseId,
+                         @ExactIdentifier @Positive Long customerId, LocalDate requestedDeliveryOn,
                          @Size(max = 2000) String note, Boolean clearRequestedDeliveryOn, Boolean clearNote,
                          @Size(max = 200) List<@NotNull @Valid LineChange> lines,
+                         @JsonDeserialize(contentUsing = ExactIdentifierDeserializer.class)
                          @Size(max = 200) List<@NotNull @Positive Long> removeLineIds) {
         @JsonAnySetter
         void unknown(String name, Object value) {
@@ -34,7 +40,8 @@ public final class SalesOrderModels {
         }
     }
 
-    public record LineChange(@Positive Long id, @Positive Long productId, @Positive Long orderUnitId,
+    public record LineChange(@ExactIdentifier @Positive Long id, @ExactIdentifier @Positive Long productId,
+                             @ExactIdentifier @Positive Long orderUnitId,
                              @Positive @Digits(integer = 14, fraction = 6) BigDecimal quantity,
                              @Positive @Digits(integer = 14, fraction = 6) BigDecimal unitPrice) {
         @JsonAnySetter

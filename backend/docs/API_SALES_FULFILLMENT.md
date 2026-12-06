@@ -17,6 +17,8 @@ SALES_PRICE_READ controls commercial, containing enteredUnitId, enteredQuantity,
 
 One PostgreSQL read-only REPEATABLE READ transaction covers the scoped lookup, aggregates and trace pages within the request. Each cursor request takes a fresh committed snapshot.
 
+The Phase 8.7 audit exercises independent trace authorities and financial projections in populated PostgreSQL. A caller whose current warehouse assignment or functional grants are revoked must pass a fresh authorization check on any later request, including a cursor request. [Role and route evidence](SALES_SECURITY_AUTHORIZATION_AUDIT.md)
+
 ## Phase 8.7 audit plan
 
 Review effective grants and active warehouse enforcement for sales drafts and transitions, reserve and release, preselection, trusted claims, Goods Issue lifecycle, posting and replay, fulfillment and traces. Exercise same-bearer role and warehouse assignment revocation, cross-warehouse lookups, exact version validation, UUID confidentiality and recipient-bound preselection. Compare commercial-only, cost-only and nonfinancial projections, including financial-only discrepancies. Verify denied requests preserve audit integrity and all Task 7 and Inventory fingerprints.

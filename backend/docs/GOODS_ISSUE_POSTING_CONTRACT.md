@@ -22,6 +22,8 @@ Consume each whole claim through StockPostingService.issueReserved. Physical and
 
 One writable READ COMMITTED transaction terminates claims, leaves their historical linkage, writes balance, valuation, movement, V26 and V27 evidence, completes the Goods Issue, completes the Sales Order only when all lines are exactly fulfilled, and writes audit plus V35 replay. Unresolved completed legacy history and unverified reserve or posting evidence fail closed. No transaction commits independently. The tested lock schedules cannot establish universal deadlock freedom.
 
+The Phase 8.8 schedule matrix traces V27 and V35 admission through the nested Inventory transaction. It records cancellation-first posting and the distinct receipt-first and issue-first valuation outcomes. [Sales concurrency audit](SALES_CONCURRENCY_TRANSACTION_AUDIT.md)
+
 ## Phase 8.6 design for approval
 
 Propose GET /api/v1/sales-orders/{id}/fulfillment with SALES_ORDER_READ and an active warehouse scope. Use one read-only REPEATABLE READ transaction and reconcile the entire document before paging trace data. Per source line expose ordered, verified active reserved, committed issued, outstanding and remaining allocation capacity in historical base units. Exclude failed, cancelled, unposted and replayed effects. Classify missing or unsupported legacy evidence explicitly. Avoid any automated repair.

@@ -148,3 +148,5 @@ Goods Issue scope is based on the active fulfillment warehouse. READ, CREATE, UP
 Phase 8.5 introduces authorized whole-reservation Goods Issue posting with transactional V35 document replay. The posting contract specifies existing permissions, Inventory lock coordination and evidence boundaries. [Goods Issue posting contract](GOODS_ISSUE_POSTING_CONTRACT.md)
 
 Phase 8.6 documents the authorized read-only Sales Order fulfillment, evidence and trace contract. [Sales fulfillment API](API_SALES_FULFILLMENT.md)
+
+Phase 8.7 verifies the existing default grants and independent warehouse scope for all 20 Task 8 endpoints. The route matrix distinguishes the grants for initial posting, exact replay, credential issuance and redemption, and each fulfillment projection. [Task 8 security audit](SALES_SECURITY_AUTHORIZATION_AUDIT.md)
