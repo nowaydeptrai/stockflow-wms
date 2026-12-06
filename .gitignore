@@ -94,3 +94,6 @@ tmp/
 test-results/
 playwright-report/
 .nyc_output/
+
+# Local development task specifications
+/[Tt]ask[0-9]*.md
