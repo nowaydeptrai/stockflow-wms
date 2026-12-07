@@ -1,5 +1,6 @@
 package com.nguyentandung.stockflow.wms.sales.application;
 
+import com.nguyentandung.stockflow.wms.auth.application.PermissionResolver;
 import com.nguyentandung.stockflow.wms.auth.application.WarehouseAccessService;
 import com.nguyentandung.stockflow.wms.inventory.application.ReservationService;
 import com.nguyentandung.stockflow.wms.inventory.infrastructure.StockPostingRepository;
@@ -27,15 +28,17 @@ public class SalesAllocationService {
     private final SalesOrderDraftStore orders;
     private final SalesAllocationStore allocations;
     private final WarehouseAccessService access;
+    private final PermissionResolver permissions;
     private final ReservationService inventory;
     private final StockPostingRepository stockLocks;
 
     SalesAllocationService(SalesOrderDraftStore orders, SalesAllocationStore allocations,
-                           WarehouseAccessService access, ReservationService inventory,
+                           WarehouseAccessService access, PermissionResolver permissions, ReservationService inventory,
                            StockPostingRepository stockLocks) {
         this.orders = orders;
         this.allocations = allocations;
         this.access = access;
+        this.permissions = permissions;
         this.inventory = inventory;
         this.stockLocks = stockLocks;
     }
@@ -63,6 +66,7 @@ public class SalesAllocationService {
         long base = allocations.lockProduct(coordinate.productId());
         boolean activeCustomer = orders.lockCustomer(candidate.customerId());
         var locked = lockOrder(candidate, coordinate);
+        requireCurrentAuthority(locked.warehouseId());
         var stable = line(id, lineId);
         if (!stable.equals(source)) {
             throw conflict("Sales order line changed during reservation admission");
@@ -85,6 +89,7 @@ public class SalesAllocationService {
             throw conflict("Sales order allocation history requires reconciliation");
         }
         var result = inventory.create(new ReservationService.Create(key, owner(id, lineId, coordinate), quantity));
+        requireCurrentAuthority(locked.warehouseId());
         var created = allocations.allocation(id, locked.warehouseId(), result.reservationId())
                 .orElseThrow(SalesAllocationService::operationConflict);
         return operation(key, created, result.status());
@@ -98,6 +103,7 @@ public class SalesAllocationService {
         orders.lockActor(WarehouseAccessService.currentPrincipal().userId());
         allocations.lockProduct(coordinate.productId());
         var locked = lockOrder(candidate, coordinate);
+        requireCurrentAuthority(locked.warehouseId());
         var current = allocations.allocation(id, locked.warehouseId(), reservationId).orElseThrow(SalesAllocationService::missing);
         var prior = allocations.evidence(key);
         if (prior.isPresent()) {
@@ -112,7 +118,17 @@ public class SalesAllocationService {
         }
         var result = inventory.release(new ReservationService.Transition(key,
                 owner(id, current.salesOrderLineId(), coordinate), reservationId, current.baseQuantity()));
+        requireCurrentAuthority(locked.warehouseId());
         return operation(key, current, result.status());
+    }
+
+    private void requireCurrentAuthority(long warehouse) {
+        var session = WarehouseAccessService.currentPrincipal();
+        if (permissions.resolveSession(session)
+                .filter(effective -> access.hasWarehouseGrants(session.userId(), effective, warehouse,
+                        "SALES_ORDER_READ", "INVENTORY_RESERVE")).isEmpty()) {
+            throw new AccessDeniedException("Reservation authority or warehouse access denied");
+        }
     }
 
     private SalesOrderModels.Header lockOrder(SalesOrderModels.Header candidate, Coordinate coordinate) {

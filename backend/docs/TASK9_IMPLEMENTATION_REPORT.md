@@ -1,0 +1,126 @@
+# Task 9 implementation report
+
+## Phase 9.0 foundation and design review
+
+**Design review complete.** Local HEAD, the peeled v0.8.0 tag and live GitHub main and peeled tag matched `PRIVATE-RELEASE-LEDGER`. The accepted Task 8 evidence remains [Private planning excerpt removed.], and 93 business endpoints. Authenticated baseline `P89-C4B9EBC07900` preserved all 19 fingerprints and separate V34 state. The build targets Java 21 and Spring Boot 4.0.10 with Maven Wrapper 3.10.1. Read-only PostgreSQL 16.16 inspection confirmed V35 with 35 successful migrations and zero rows in each of the four transfer and adjustment tables and zero associated movement references. [Task 8 final acceptance](TASK8_FINAL_ACCEPTANCE_REPORT.md)
+
+V9–V12, the four domain mappings, seeded permissions, actual Inventory posting and movement lookup paths, Warehouse and Location blockers, and the Task 2 and Task 8 contracts were reviewed. The foundation reuses coordinate ownership, numbering, document states, reservations, valuation and immutable ledger evidence. The meaningful gaps are controlled mutation and replay entry points, exact transfer value credit and same-pool neutrality, supported-row freeze and conversion, adjustment delta and cost semantics, and both-warehouse source reference protection for Inventory projections.
+
+| Deliverable | Scope |
+| --- | --- |
+| [Foundation design](STOCK_TRANSFER_ADJUSTMENT_DESIGN.md) | T1–T15 recommendations, V36–V40 proposal, permission delta, valuation, lock and replay admission graph, and tests. |
+| [Exact API proposal](STOCK_TRANSFER_ADJUSTMENT_API.md) | 18 draft, lifecycle, posting, and reconciliation routes with inputs, outputs, scope, grants and errors. |
+
+The Phase 9.1 approval adopts immediate atomic transfers, including distinct locations within one warehouse, exact cross-warehouse source value carry, and unchanged same-warehouse valuation. It approves signed adjustments with legacy counted-stock preservation, positive base-unit increase cost with dedicated ADMIN-only authority, reuse of existing lifecycle grants, maker-checker separation for every role, separate replay namespaces and warehouse-scoped ledger disclosure. V36 is the only authorized migration in Phase 9.1.
+
+Phase 9.0 was design only and reused accepted tests and authenticated evidence.
+
+## Phase 9.1 Stock Transfer drafts
+
+**PASS.** The clean Maven build and authenticated persistent verification passed.
+
+The four [draft routes](STOCK_TRANSFER_ADJUSTMENT_API.md) use existing READ and CREATE grants and require active access to both warehouses. Draft line resolution also requires UNIT_READ and PRODUCT_READ. List filtering applies complete scope before pagination. Keyed operations hide missing, legacy and out-of-scope documents. Draft writes validate coordinates and master-data ownership, persist exact conversion snapshots and stable line IDs, check the expected version under the document lock, and record required audit in the same transaction. V36 keeps creator and warehouse identity immutable and preserves legacy rows. Draft writes only affect transfer documents, transfer lines, numbering and audit.
+
+The full clean Maven verification passed **354 tests**, including the 351 accepted cases, with zero failures, errors or skips. The three added PostgreSQL regressions cover draft creation and editing, one-sided access and revocation, stale and fractional inputs, historical conversion drift and replacement, same-warehouse locations, batch ownership, audit rollback, and preservation of Inventory fingerprints. The build log is `backend/logs/task9-phase91-clean-verify.log`.
+
+Persistent preflight `P91-C5E617D051A4` verified 36 successful migrations, Hibernate validation, 41 application tables, six roles, 71 permissions and 97 business endpoints. The running loopback JAR matched the tested SHA-256 `6BE33DE29F262F5695DCEB251CC2160A2610506864C6591033B269B7BE005F4B`. V36 preserved the 23 legacy-compatible business fingerprints and V34 audit evidence across startup. Preflight preserved all 23 runtime fingerprints, separate V34 state and transfer audit, with final health HTTP 200 UP. Persistent verification uses safe reads and rejected writes. Successful writes and rollback run in isolated PostgreSQL.
+
+Authenticated acceptance `P91-BD62A5B8105F` ended with `RESULT PASS` in `backend/logs/task9-phase91-P91-BD62A5B8105F.log`. Administrator authentication, effective draft and catalog grants, tested JAR identity, V36 and Hibernate validation, scoped reads, and expected rejection responses passed. All 23 business fingerprints, separate V34 claim and redemption state, and transfer audit were preserved. Logout returned HTTP 200, the verification session family was revoked, the revoked bearer returned HTTP 401, and final health returned HTTP 200 UP.
+
+The release code baseline is `v0.8.0`. The two later checkpoints through `PRIVATE-RELEASE-LEDGER` change repository documentation and task-file tracking only. Phase 9.1 adds the controller, draft application service and DTOs, JDBC store, V36, regression cases and verifier mode. The [authorization matrix](AUTHORIZATION_MATRIX.md) and [Postman collection](../postman/StockFlow-Task9.postman_collection.json) describe the four shipped routes. Static validation covered all eight Postman examples and their event scripts. The environment has a blank token, and successful write examples require an explicitly enabled disposable loopback instance. The verifier provides the persistent HTTP results.
+
+## Phase 9.2 Stock Transfer lifecycle
+
+**PASS.** Clean regression and authenticated persistent verification passed.
+
+The approved submit, approve and cancel routes require both active warehouse scopes, exact versions and transactional audit. Submission needs CREATE and nonempty lines. Approval needs APPROVE and a checker different from both creator and submitter, including ADMIN. Both revalidate catalog grants, eligibility and conversion snapshots. Cancellation requires a reason and uses CREATE for DRAFT or APPROVE for PENDING_APPROVAL and CONFIRMED. V37 persists lifecycle actors and timestamps, freezes submitted terms and lines, retains cancellation, and preserves legacy behavior. A draft with conversion drift needs explicit line replacement. A frozen transfer with drift must be cancelled and recreated. Lifecycle transitions preserve all Inventory effects and cannot complete a supported transfer.
+
+The clean Maven regression passed **358 tests**, preserving all 354 accepted cases, with zero failures, errors or skips. The four new PostgreSQL cases cover distinct makers, bilateral scope, direct-SQL freeze and checker enforcement, explicit snapshot replacement, both concurrent transitions, audit rollback and Inventory preservation. The build log is `backend/logs/task9-phase92-clean-verify.log`. Static Postman validation covered 11 examples for all seven transfer routes. Persistent HTTP results come from the verifier.
+
+Persistent preflight `P92-CB71405C5F73` in `backend/logs/task9-phase92-P92-CB71405C5F73.log` verified the tested JAR SHA-256 `C6BA41BD2255A2BF6D801BEFAFC2FB617261DE622C5F28F9D6B8E9A7606A64C0`, Hibernate validation, 37 successful migrations, 41 tables, six roles, 71 permissions, and 100 business endpoints. V37 preserved all 23 pre-migration fingerprints, separate V34 state and transfer audit. Preflight repeated the preservation checks and final health returned HTTP 200 UP. The Phase 92 mode uses safe reads and rejected writes. Successful transitions and rollback run in isolated PostgreSQL.
+
+Authenticated run `P92-C3726EC45D68` ended in `RESULT PASS` in `backend/logs/task9-phase92-P92-C3726EC45D68.log`. Administrator authentication, effective approval authority, tested JAR identity, V37 guards and expected lifecycle responses passed. All 23 business fingerprints, separate V34 claim and redemption state, and transfer audit were preserved. Logout returned HTTP 200, the verification session family was revoked, its bearer returned HTTP 401, and final health returned HTTP 200 UP. The accepted baseline is 358 tests with zero failures, errors or skips, 37 migrations, 41 tables, six roles, 71 permissions and 100 business endpoints.
+
+## Phase 9.3 Atomic Stock Transfer posting
+
+**PASS.** The accepted [clean Maven build](../logs/task9-phase93-final-clean-verify.log) passed 362 tests with zero failures, errors or skips. Authenticated [Phase 93 run P93-E90F708118F6](../logs/task9-phase93-P93-E90F708118F6.log) ended in `RESULT PASS` and verified the tested loopback JAR, Hibernate validation, 38 successful migrations, 42 application tables, six roles, 71 permissions and 101 business endpoints.
+
+The approved posting route requires CONFIRMED, an exact version, eligible frozen snapshots, both active warehouse scopes, COMPLETE, UNIT_READ and PRODUCT_READ. Prior participants with COMPLETE may post after valid approval. Inventory locks all product and warehouse resources in the I67-01 order and checks gross outgoing demand and active reservation totals against opening balances. It applies exact scale-12 source value to the destination pool, or leaves a same-warehouse pool unchanged with zero-delta paired evidence. Stock, paired movements, V26 evidence, completion, replay and required audit commit together. V38 stores the exact operational receipt in an independent transfer UUID namespace and rejects incomplete evidence at commit. Exact replay checks current COMPLETE and both warehouse scopes. Inventory source links and reference filters require bilateral scope for transfer movements.
+
+Isolated PostgreSQL tests covered exact value conservation, same-warehouse cycles and gross availability, multiline evidence, replay and scope, lock contention, audit rollback, rejection of incomplete posting, and session revocation while replay waits on a warehouse lock. Postman static checks covered 12 examples for all eight transfer routes.
+
+The [V38 migration comparison](../logs/task9-phase93-v38-preservation.log) confirmed preservation of all 23 existing business fingerprints, separate V34 claim and redemption state, and transfer audit. The authenticated verifier matched all 24 runtime fingerprints before and after its checks, covering the same 23 tables plus the new V38 posting operations table. It also verified V34 uniqueness indexes and state, transfer audit, and the four V38 replay and deferred posting guards. V38 posting operations stayed at zero during persistent verification, which used safe reads and rejected writes. Logout returned HTTP 200, the verification session family was revoked, and its bearer received HTTP 401, including on transfer posting. Final health returned HTTP 200 with status UP.
+
+## Phase 9.4 Stock Adjustment management
+
+**PASS.** Authenticated [Phase 94 run P94-3E5416A85494](../logs/task9-phase94-P94-3E5416A85494.log) ended in `RESULT PASS`. It verified administrator authentication, effective adjustment grants, the tested JAR SHA-256 `A936C813292CA53F1A4B33E555C7F2DE05CAE360437EB00C1977414A64F4DF48`, Hibernate validation, 39 successful migrations, 42 application tables, six roles, 72 permissions and 108 business endpoints.
+
+The approved V39 workflow adds seven scoped draft and lifecycle routes with reasons, line provenance, signed magnitudes and historical conversion snapshots. It preserves legacy counts, freezes submitted terms and lines, and protects independent approval. The ADMIN-only cost-write grant covers changes to priced increases and their submission and approval. Both Inventory read grants are required for cost projections. Draft and lifecycle writes use exact versions, the established resource lock order and transactional audit. [API contract](STOCK_TRANSFER_ADJUSTMENT_API.md)
+The [clean Maven verification](../logs/task9-phase94-clean-verify.log) passed all 366 tests with zero failures, errors or skips, including all 362 accepted cases and four new isolated PostgreSQL regressions. The new cases cover scope, cost authority and redaction, independent approval, signed terms, legacy compatibility, conversion drift, database freeze, exact versions, races and audit rollback.
+
+The V38-to-V39 comparison and authenticated before-and-after checks preserved all 24 business fingerprints, V34 claim and redemption state, transfer and adjustment audit, and V38 posting evidence. Logout returned HTTP 200, the verification session family was revoked, and its bearer received HTTP 401, including on adjustment reads and approval. Final health returned HTTP 200 `UP`.
+
+PostgreSQL rejected the Windows JVM default timezone `Asia/Saigon` with SQLSTATE `22023`. The same tested JAR started successfully with the process-local flag `-Duser.timezone=UTC`. This override was applied to the verification launch only.
+
+## Phase 9.5 Atomic Stock Adjustment posting
+
+**PASS.** Authenticated [Phase 95 run P95-DCB2322D479A](../logs/task9-phase95-P95-DCB2322D479A.log) ended in `RESULT PASS`. Administrator authentication, effective adjustment posting authority and rejected posting probes passed. All 25 runtime fingerprints, separate V34 state, both audit histories and V38 and V40 posting evidence were preserved. Logout returned HTTP 200, the verification session family was revoked, and its bearer received HTTP 401 on adjustment posting. Final health returned HTTP 200 `UP`.
+
+The approved V40 workflow adds the scoped posting route with exact version, independent approval evidence, frozen terms and ADMIN-only cost authority for increases. It checks gross decreases against opening availability, preserves active reservations, and applies approved increase cost and moving-average decrease valuation with exact full depletion. The I67-01 lock plan keeps movements, V26 evidence, completion, audit and immutable adjustment replay in one transaction. V40 verifies evidence at commit. Replay rechecks current COMPLETE and warehouse scope. [API contract](STOCK_TRANSFER_ADJUSTMENT_API.md)
+
+The [clean Maven verification](../logs/task9-phase95-clean-verify.log) passed 370 tests with zero failures, errors or skips. It preserved all 366 accepted cases and added four isolated PostgreSQL regressions covering signed and mixed posting, precise valuation and depletion, reservations, replay authority, concurrent requests, Purchasing receipt contention and rollback at movement evidence, replay and audit.
+
+[Persistent preflight P95-FA97D1C8A8C5](../logs/task9-phase95-P95-FA97D1C8A8C5.log) verified the tested JAR SHA-256 `31523E39E43E3428C6015B416E95E020F123D630620F0EED172775F64F593F34`, Flyway V40, Hibernate validation, 43 tables, six roles, 72 permissions and 109 business endpoints. The V39-to-V40 comparison preserved all 24 existing business fingerprints, including V38 posting evidence, plus V34 state and both audit histories. All 25 runtime fingerprints, including the new V40 posting evidence, remained unchanged after the probes. Final health returned HTTP 200 `UP`. The loopback JVM reused the Phase 9.4 UTC override.
+
+## Phase 9.6 Trace and reconciliation
+
+**PASS.** Authenticated [Phase 96 run P96-E0B7D6D596E7](../logs/task9-phase96-P96-E0B7D6D596E7.log) ended in `RESULT PASS`. Administrator sign-in and both reconciliation probe sets passed. All 25 business fingerprints, separate V34 claim and redemption state, transfer and adjustment audit, and V38/V40 posting evidence were preserved. Logout returned HTTP 200, the verification session family was revoked, and its bearer received HTTP 401 on both reconciliation routes. Final health returned HTTP 200 `UP`.
+
+The two approved read-only routes require document READ, INVENTORY_READ and every applicable active warehouse scope. One REPEATABLE READ snapshot verifies complete movement, V26, V38 or V40, and posting audit evidence before keyset pagination. Contradictory evidence takes precedence over missing evidence. Legacy unknowns remain null. Monetary findings require INVENTORY_COST_READ and are independent of operational status. The routes reuse V40 and existing grants. [API contract](STOCK_TRANSFER_ADJUSTMENT_API.md)
+
+The [clean Maven run](../logs/task9-phase96-clean-verify.log) passed 374 tests with zero failures, errors or skips. It preserved the 370 accepted cases and added four PostgreSQL cases for complete and incomplete evidence, contradictions, legacy reads, financial redaction, bilateral scope, pagination independence, concurrent posting and read-only preservation. The final run followed corrections to the synthetic movement actor and the business-audit fingerprint fixture.
+
+The isolated `EXPLAIN ANALYZE` fixture used 1,200 target movements and 25,000 unrelated movements with V26 records. The complete evidence query used the document reference index and took 4.276 ms. The cursor query took 0.058 ms and returned 21 rows for the 20-row page and lookahead.
+
+Preflight and authenticated verification matched the tested JAR SHA-256 `46440B8668A141F18CCDB694EBB2446BDBCD144D925AC1B4B3F5CB56DC119D0E` and verified Flyway V40, Hibernate validation, 43 tables, six roles, 72 permissions and 111 business endpoints. The loopback JVM reused the process-local UTC override. [Persistent preflight P96-3FB640B87D4C](../logs/task9-phase96-P96-3FB640B87D4C.log)
+
+## Phase 9.7 Security and authorization audit
+
+**PASS.** Authenticated [Phase 97 run P97-8451309CAF1E](../logs/task9-phase97-P97-8451309CAF1E.log) ended in `RESULT PASS`. It preserved all 25 fingerprints, V34 claim and redemption state, both audit histories and V38/V40 posting evidence. Logout returned HTTP 200, the verification session family was revoked, and its bearer received HTTP 401 on both reconciliation routes. Final health returned HTTP 200 `UP`.
+
+The audit covers all 18 routes and Inventory reference projection across the six seeded roles. Existing maker-checker, ADMIN-only cost authority, replay and financial boundaries remain part of the regression. The [authorization matrix](AUTHORIZATION_MATRIX.md#phase-97-task-9-route-audit) records the effective grants and scope requirements.
+
+| Severity | Finding and remediation | Regression coverage |
+| --- | --- | --- |
+| Moderate | Transfer and adjustment mutations could carry stale authorization across admission lock waits. Mutations now recheck live session, route grants and warehouse scope, and use refreshed grants for cost checks and responses. | Revoke sessions while both submit routes wait on document locks. Verify HTTP 403 in flight, HTTP 401 on the next request and unchanged business evidence. The role matrix also checks live grant and scope removal. |
+| Moderate | Historical adjustment movements could expose another warehouse's document reference. Reference projection, counts and keyed filters now require an in-scope matching adjustment warehouse. | Verify the local movement remains readable, its source identity and posting key are masked, and reference and posting-key filters return zero results. |
+| Low | Mutation JSON could accept duplicate members, quoted quantities and ordinal directions. Task 9 draft and lifecycle parsing now rejects them. | Verify HTTP 400 for ambiguous JSON, coerced quantities and directions, invalid precision, identifiers and versions, and zero or repeated posting UUID keys. Authenticated persistent probes repeated the duplicate-member and coercion checks. |
+
+The [clean Maven verification](../logs/task9-phase97-clean-verify.log) passed 378 tests with zero failures, errors or skips. It retained all 374 accepted cases and added four PostgreSQL regressions for the six-role route and reference matrix, live grant and warehouse revocation, in-flight session revocation, ambiguous mutation input and historical reference confidentiality. Denied writes and replay probes preserved Inventory, Task 9 audit and posting evidence.
+
+Preflight and authenticated verification matched the tested JAR SHA-256 `852A353B3B789B6DB3370680CE9DE70C4B7B5EEA8D82C0C10E402C29CF49348C` and verified Flyway V40, Hibernate validation, 43 tables, six roles, 72 permissions and 111 business endpoints. [Persistent preflight P97-1BAC95A5910F](../logs/task9-phase97-P97-1BAC95A5910F.log)
+
+## Phase 9.8 Concurrency and transaction audit
+
+**PASS.** Authenticated [Phase 98 run P98-D5B45E565A72](../logs/task9-phase98-P98-D5B45E565A72.log) ended in `RESULT PASS`. All 25 fingerprints, V34 claim and redemption state, both audit histories and V38/V40 posting evidence were preserved. Logout returned HTTP 200, the verification session family was revoked, and the revoked bearer received HTTP 401 on Purchasing, transfer and adjustment posting. Final health returned HTTP 200 `UP`.
+
+Inventory and its document callers acquire actor locks before the shared I67-01 unit advisory key `(941401, 2)` when conversion is needed. They acquire products by ID, applicable partner and existing batch share locks, active warehouses by ID, and locations by warehouse and ID. Purchasing and Goods Issue order batch locks by ID. Transfer and adjustment group them by product and ID under the product locks. Economic posting acquires valuation pools by warehouse and product before source and document rows, then balance coordinates by warehouse, location, product and null-first batch. Purchasing locks the order before the receipt, Goods Issue locks the sales order before the issue, and Sales locks reservations after balances. Reservation-only operations skip valuation pools. Nested Inventory calls reuse the admitted resources. First pool creation uses the warehouse lock and existing currency pin. Replay uses its document family UUID constraint as the final arbiter.
+
+**Findings and remediation.** Goods Receipt posting and Sales reservation allocation could retain initial authority after blocking. Both now recheck live session, required grants and active scope at admission and again after write paths that can wait. Purchasing uses current grants for replay and response projections. Observed warehouse and Sales order waits ended in denial after session, grant or scope revocation, with no economic effects. Goods Issue, transfer and adjustment posting now also recheck authority after successful UUID insertion. In disjoint V35/V38/V40 schedules, the first transaction rolled back and the contender lost its session while waiting. Each contender rolled back and a fresh authorized request reused the UUID.
+
+| Observed schedule | Serialized outcome |
+| --- | --- |
+| Transfer and adjustment waited on I67-01 before product acquisition. Opposite-direction transfers submitted opposite line orders and waited on a shared product. | Both operations in each schedule completed. The reverse transfers produced eight legs and conserved both products' quantities and scale-12 value. |
+| A receipt waited behind the first adjustment on an empty coordinate. Reservation allocation and Goods Issue each won a shared-product wait against an adjustment. | The first coordinate had one pool and balance with quantity 5 and value 22.999999. The allocation blocked an oversized decrease. Goods Issue followed by a valid decrease left five units, zero reserved and value 250000. |
+| A warehouse deactivation waited behind bilateral draft creation. Disjoint contenders waited at V38 and V40 UUID inserts. | Deactivation rejected the committed open dependency. Each replay namespace admitted one winner and rolled back the loser. |
+| V38 and V40 each rejected writes at movement, valuation, V26 evidence, completion, audit and replay persistence. | All 12 injected failures preserved business fingerprints and left both UUIDs eligible for a successful retry. |
+
+Ten [focused regressions](../logs/task9-phase98-focused.log) passed. Waits were observed in PostgreSQL via `pg_stat_activity` and, for ordered winner and contender schedules, `pg_blocking_pids`. Accepted regressions supply the existing duplicate and identical replay, edit-versus-submit and approve-versus-cancel, Purchasing-versus-Goods-Issue, and reservation release-versus-consumption schedules. Observed outcomes apply to the tested schedules.
+
+The final [Maven clean verify](../logs/task9-phase98-clean-verify.log) passed 388 tests with zero failures, errors or skips, retaining all 378 accepted cases. It included the late authorization fixes found after the earlier run was stopped.
+
+Preflight and authenticated verification matched the tested JAR SHA-256 `3B505C69E879A5235F16452EA056397367989A74FEB3D79FBA1AAA7C09B1663D` and verified Flyway V40, Hibernate, 43 tables, six roles, 72 permissions, 111 business endpoints and all ten Phase 98 regressions. [Persistent preflight P98-D5E94856C0B2](../logs/task9-phase98-P98-D5E94856C0B2.log)
+
+## Phase 9.9 Final Task 9 acceptance
+
+**PASS.** Final clean verify passed 390 tests, including all 388 accepted cases. Authenticated run `P99-450875951548` passed with the matching V40 JAR, 111 business endpoints and all preservation and session checks. The integrated fixture exercised the Task 9 journeys with Purchasing opening stock, Sales reservations and Warehouse deactivation protection. Newman passed all 18 routes and two replays on disposable PostgreSQL. The candidate is ready for separate v0.9.0 release approval. [Final report](TASK9_FINAL_ACCEPTANCE_REPORT.md) · [Performance report](TASK9_PERFORMANCE_REPORT.md) · [Release manifest](TASK9_RELEASE_MANIFEST.md)

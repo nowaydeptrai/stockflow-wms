@@ -18,7 +18,15 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class StockMovementQueryRepository {
-    private static final String SOURCE_VISIBLE = "m.ref_type in (:sourceTypes)";
+    private static final String SOURCE_VISIBLE = """
+            m.ref_type in (:sourceTypes) and (m.ref_type<>'STOCK_TRANSFER' or exists (
+                select 1 from stock_transfers h where h.id=m.ref_id
+                    and h.source_warehouse_id in (:warehouses) and h.destination_warehouse_id in (:warehouses)
+            )) and (m.ref_type<>'STOCK_ADJUSTMENT' or exists (
+                select 1 from stock_adjustments h where h.id=m.ref_id
+                    and h.warehouse_id=m.warehouse_id and h.warehouse_id in (:warehouses)
+            ))
+            """;
     private static final String PROJECTION = """
             select m.id,m.product_id,m.warehouse_id,m.location_id,m.batch_id,m.movement_type,m.quantity,m.created_at,
                 case when %1$s then m.ref_type end as source_type,
@@ -54,7 +62,8 @@ public class StockMovementQueryRepository {
         criteria.add("m.ref_id = :sourceId", "sourceId", filter.sourceId());
         criteria.add("m.ref_line_id = :sourceLineId", "sourceLineId", filter.sourceLineId());
         criteria.add("m.posting_key = :postingKey", "postingKey", filter.postingKey());
-        if (filter.postingKey() != null) {
+        if (filter.postingKey() != null || filter.sourceType() == DocumentType.STOCK_TRANSFER
+                || filter.sourceType() == DocumentType.STOCK_ADJUSTMENT) {
             criteria.add(SOURCE_VISIBLE, "sourceTypes", sources);
         }
         if (filter.direction() != null) {
@@ -150,10 +159,11 @@ public class StockMovementQueryRepository {
         final Map<String, Object> params = new HashMap<>();
 
         Criteria(List<Long> warehouses) {
-            sql = new StringBuilder(warehouses.isEmpty() ? " where false" : " where m.warehouse_id in (:warehouses)");
-            if (!warehouses.isEmpty()) {
-                params.put("warehouses", warehouses);
+            sql = new StringBuilder(" where m.warehouse_id in (:warehouses)");
+            if (warehouses.isEmpty()) {
+                sql.append(" and false");
             }
+            params.put("warehouses", warehouses.isEmpty() ? List.of(0L) : warehouses);
         }
 
         void add(String predicate, String name, Object value) {

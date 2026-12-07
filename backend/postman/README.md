@@ -80,3 +80,13 @@ Import `StockFlow-Task8.postman_collection.json` and `StockFlow-Task8-Local.post
 - Run **Isolated cancellation and release examples** individually with a separate eligible unposted issue, unclaimed active reservation and unfulfilled order. Authenticate to that same disposable backend first and log out afterward. Supply their IDs and current versions. Leave secrets out of exported environments.
 
 Phase 8.9 checked all route patterns and scripts statically, then executed the four anonymous persistent-safe GET definitions over loopback HTTP with Python. The full mutation journey uses isolated PostgreSQL integration tests. [Acceptance evidence](../docs/TASK8_FINAL_ACCEPTANCE_REPORT.md)
+
+## Task 9 acceptance collection
+
+Import `StockFlow-Task9.postman_collection.json` and `StockFlow-Task9-Local.postman_environment.json`. The collection has one example per Task 9 route. **Scoped read-only lists** uses `base_url` and an `access_token` issued by that backend.
+
+For either journey, set `isolated_base_url` to a disposable backend on a different loopback port and set `allow_isolated_mutations=true`. Use two distinct administrators on that backend for `isolated_maker_token` and `isolated_checker_token`. Supply the active warehouse and owned location IDs, an eligible unbatched product and its base unit, and at least three units of available stock at the source. For a same-warehouse transfer, supply distinct source and destination locations. Run each journey in order. The collection runner repeats its posting request once using the original UUID and admitted version and compares the receipt.
+
+Run **Isolated cancellation examples** individually with separate draft IDs and exact current versions. Keep the tokens in local secret variables and revoke the sessions against their issuing backends after verification. The exported environment has blank secrets.
+
+From the repository root, run `node backend/scripts/verification/verify-task9-postman.cjs` for static validation. Append `--http` to execute six anonymous GET probes against persistent loopback port 8080 outside Postman. Use Phase 99 for authenticated persistent acceptance and Maven for isolated economic writes. [Final Task 9 acceptance evidence](../docs/TASK9_FINAL_ACCEPTANCE_REPORT.md)

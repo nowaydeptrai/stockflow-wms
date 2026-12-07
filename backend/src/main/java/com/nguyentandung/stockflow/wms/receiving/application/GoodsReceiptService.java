@@ -3,6 +3,8 @@ package com.nguyentandung.stockflow.wms.receiving.application;
 import static com.nguyentandung.stockflow.wms.receiving.application.GoodsReceiptModels.*;
 import static com.nguyentandung.stockflow.wms.shared.persistence.DocumentStatus.*;
 
+import com.nguyentandung.stockflow.wms.auth.application.AuthorizationGrants;
+import com.nguyentandung.stockflow.wms.auth.application.PermissionResolver;
 import com.nguyentandung.stockflow.wms.auth.application.WarehouseAccessService;
 import com.nguyentandung.stockflow.wms.catalog.application.QuantityConversionService;
 import com.nguyentandung.stockflow.wms.inventory.application.StockPostingService;
@@ -40,6 +42,7 @@ public class GoodsReceiptService {
     private final GoodsReceiptStore receipts;
     private final PurchaseOrderDraftStore orders;
     private final WarehouseAccessService access;
+    private final PermissionResolver permissions;
     private final QuantityConversionService conversions;
     private final SecurityAudit audit;
     private final ReceiptPostingStore posting;
@@ -49,6 +52,7 @@ public class GoodsReceiptService {
     private final String currency;
 
     GoodsReceiptService(GoodsReceiptStore receipts, PurchaseOrderDraftStore orders, WarehouseAccessService access,
+                        PermissionResolver permissions,
                         QuantityConversionService conversions, SecurityAudit audit, ReceiptPostingStore posting,
                         ReceiptPostingFingerprint fingerprint, StockPostingRepository inventoryLocks,
                         StockPostingService inventory,
@@ -56,6 +60,7 @@ public class GoodsReceiptService {
         this.receipts = receipts;
         this.orders = orders;
         this.access = access;
+        this.permissions = permissions;
         this.conversions = conversions;
         this.audit = audit;
         this.posting = posting;
@@ -215,6 +220,7 @@ public class GoodsReceiptService {
         posting.lockOrderLines(lockedOrder.id());
         var locked = postingHeader(id, lockedOrder);
         posting.lockReceiptLines(id);
+        authorizePosting(locked.warehouseId(), "GOODS_RECEIPT_READ", "GOODS_RECEIPT_COMPLETE");
         var existing = posting.operation(id);
         if (existing.isPresent()) {
             return replay(locked, request, existing.get());
@@ -230,9 +236,7 @@ public class GoodsReceiptService {
         if (original.isEmpty() || request.version() == Long.MAX_VALUE) {
             throw conflict("Receipt cannot be posted at the requested version");
         }
-        if (!has("UNIT_READ") || !has("PRODUCT_READ")) {
-            throw new AccessDeniedException("Catalog resolution permission denied");
-        }
+        authorizeFirstPosting(locked.warehouseId());
         if (!currency.equals(locked.currency()) || !orders.pinnedCurrency().orElse(currency).equals(locked.currency())) {
             throw conflict("Inventory currency requires reconciliation");
         }
@@ -253,6 +257,7 @@ public class GoodsReceiptService {
                         .thenComparingLong(BalanceCoordinate::product)
                         .thenComparing(BalanceCoordinate::batch, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .forEach(key -> inventoryLocks.balance(locked.warehouseId(), key.location(), key.product(), key.batch()));
+        authorizeFirstPosting(locked.warehouseId());
         var movements = checked.stream().sorted(Comparator.comparingLong(Line::id)).map(line -> {
             var snapshot = line.conversion();
             var result = inventory.receive(new StockPostingService.Command(locked.warehouseId(), id, line.id(),
@@ -274,6 +279,7 @@ public class GoodsReceiptService {
                 "status", COMPLETED.name(), "version", request.version() + 1, "warehouseId", locked.warehouseId(),
                 "purchaseOrderId", lockedOrder.id(), "operationId", request.operationId().toString(),
                 "fulfillment", fulfillment.classification(), "movements", movements));
+        authorizeFirstPosting(locked.warehouseId());
         return postingResult(locked, request.operationId(), request.version() + 1, timestamp, saved);
     }
 
@@ -287,9 +293,9 @@ public class GoodsReceiptService {
     }
 
     private Header postingHeader(long id, PurchaseOrderModels.Header order) {
-        authorizePosting(order.warehouseId());
         var locked = header(id, true, true);
         requireSource(locked, order);
+        authorizePosting(order.warehouseId(), "GOODS_RECEIPT_READ", "GOODS_RECEIPT_COMPLETE");
         return locked;
     }
 
@@ -310,8 +316,8 @@ public class GoodsReceiptService {
 
     private ReceiptPostingModels.Result postingResult(Header receipt, UUID uuid, long version, Instant time,
                                                        ReceiptPostingModels.Original original) {
-        authorizePosting(receipt.warehouseId());
-        boolean financial = financial();
+        var effective = authorizePosting(receipt.warehouseId(), "GOODS_RECEIPT_READ", "GOODS_RECEIPT_COMPLETE");
+        boolean financial = effective.permissions().contains("PURCHASE_COST_READ");
         var lines = posting.verifiedLines(receipt.id(), financial);
         var movementRefs = lines.stream().map(line -> new ReceiptPostingModels.MovementRef(
                 line.receiptLineId(), line.movementId())).toList();
@@ -319,15 +325,19 @@ public class GoodsReceiptService {
             throw conflict("Posting evidence requires reconciliation");
         }
         return new ReceiptPostingModels.Result(receipt.id(), receipt.purchaseOrderId(), COMPLETED, version,
-                uuid, time, lines, has("PURCHASE_ORDER_READ") ? original.fulfillment() : null,
+                uuid, time, lines, effective.permissions().contains("PURCHASE_ORDER_READ") ? original.fulfillment() : null,
                 financial ? receipt.currency() : null);
     }
 
-    private void authorizePosting(long warehouse) {
-        if (!has("GOODS_RECEIPT_READ") || !has("GOODS_RECEIPT_COMPLETE")) {
-            throw new AccessDeniedException("Receipt posting permission denied");
-        }
-        access.requireAccess(warehouse);
+    private void authorizeFirstPosting(long warehouse) {
+        authorizePosting(warehouse, "GOODS_RECEIPT_READ", "GOODS_RECEIPT_COMPLETE", "UNIT_READ", "PRODUCT_READ");
+    }
+
+    private AuthorizationGrants authorizePosting(long warehouse, String... grants) {
+        var session = WarehouseAccessService.currentPrincipal();
+        return permissions.resolveSession(session)
+                .filter(effective -> access.hasWarehouseGrants(session.userId(), effective, warehouse, grants))
+                .orElseThrow(() -> new AccessDeniedException("Receipt posting permission or warehouse access denied"));
     }
 
     private ReceiptPostingModels.Fulfillment postingFulfillment(PurchaseOrderModels.Header order,

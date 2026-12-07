@@ -28,6 +28,10 @@ public final class MovingAverage {
         return checked(quantity.subtract(outgoing), value.subtract(delta), delta.negate(), average(quantity, value));
     }
 
+    public static Change transferCredit(BigDecimal quantity, BigDecimal value, BigDecimal incoming, BigDecimal carried) {
+        return checked(quantity.add(incoming), value.add(carried), carried, average(incoming, carried));
+    }
+
     public static BigDecimal average(BigDecimal quantity, BigDecimal value) {
         return quantity.signum() == 0 ? BigDecimal.ZERO.setScale(6)
                 : value.divide(quantity, 6, RoundingMode.HALF_UP);

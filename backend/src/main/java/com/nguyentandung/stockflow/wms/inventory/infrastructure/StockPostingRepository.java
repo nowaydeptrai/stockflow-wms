@@ -114,6 +114,13 @@ public class StockPostingRepository {
                 """, warehouse, location, product, batch).param("actor", actor).update();
     }
 
+    public BigDecimal activeReserved(long balance) {
+        return jdbc.sql("""
+                select coalesce(sum(quantity),0) from stock_reservations
+                where stock_balance_id=:balance and status='ACTIVE'
+                """).param("balance", balance).query(BigDecimal.class).single();
+    }
+
     public void writeBalance(long id, BigDecimal quantity, BigDecimal reserved, BigDecimal average, long actor) {
         jdbc.sql("""
                 update stock_balances set quantity_on_hand=:quantity,quantity_reserved=:reserved,average_unit_cost=:average,
@@ -150,12 +157,18 @@ public class StockPostingRepository {
 
     public long append(long warehouse, Source source, String key, String refType, long document, long line,
                        String movement, BigDecimal quantity, BigDecimal cost, long actor) {
+        return append(warehouse, source.locationId(), source.productId(), source.batchId(), key, refType,
+                document, line, movement, quantity, cost, actor);
+    }
+
+    public long append(long warehouse, long location, long product, Long batch, String key, String refType,
+                       long document, long line, String movement, BigDecimal quantity, BigDecimal cost, long actor) {
         return coordinate("""
                 insert into stock_movements(warehouse_id,location_id,product_id,batch_id,posting_key,ref_type,
                     ref_id,ref_line_id,movement_type,quantity,unit_cost,created_by)
                 values (:warehouse,:location,:product,:batch,:key,:refType,:document,:line,:movement,:quantity,:cost,:actor)
                 returning id
-                """, warehouse, source.locationId(), source.productId(), source.batchId())
+                """, warehouse, location, product, batch)
                 .param("key", key).param("refType", refType).param("document", document).param("line", line)
                 .param("movement", movement).param("quantity", quantity).param("cost", cost).param("actor", actor)
                 .query(Long.class).single();

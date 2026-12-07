@@ -1,10 +1,10 @@
 # StockFlow WMS
 
-![Version](https://img.shields.io/badge/version-v0.8.0-blue)
+![Version](https://img.shields.io/badge/version-v0.9.0-blue)
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-Backend-brightgreen)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)
-![Tests](https://img.shields.io/badge/tests-351%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-390%20passed-brightgreen)
 ![Status](https://img.shields.io/badge/status-In%20Development-yellow)
 
 ## Overview
@@ -72,13 +72,10 @@ The system follows a modular monolithic architecture, emphasizing scalability, t
 
 ### Stock Transfer & Adjustment
 
-Currently under development.
-
-- Inter-warehouse stock transfers.
-- Internal location transfers.
-- Stock adjustment management.
-- Approval workflows.
-- Inventory value conservation.
+- Atomic cross-warehouse and same-warehouse transfers with paired stock movements and exact value conservation.
+- Signed adjustments with approved base-unit cost for increases and moving weighted average valuation for decreases.
+- Warehouse-scoped drafts, maker-checker approval and reservation protection during posting.
+- Idempotent posting replay, immutable evidence and read-only reconciliation with permission-gated monetary details.
 
 ## Technology Stack
 
@@ -138,21 +135,23 @@ flowchart TD
 
 ## Current Release
 
-**Version: v0.8.0**
-
-The following metrics represent the accepted v0.8.0 backend release.
+**v0.9.0** is the accepted Stock Transfer and Adjustment backend release.
 
 | Metric | Result |
 |---|---:|
-| Automated Tests | 351 |
-| Business API Endpoints | 93 |
-| Database Tables | 41 |
-| Flyway Migrations | 35 |
+| Automated Tests | 390 |
+| Business API Endpoints | 111 |
+| v1 API Handlers | 131 |
+| Task 9 Routes | 18 |
+| Application Tables | 43 |
+| Flyway Migrations | 40 |
 | System Roles | 6 |
-| Permissions | 71 |
+| Permissions | 72 |
 | Test Failures | 0 |
 | Test Errors | 0 |
 | Skipped Tests | 0 |
+
+Newman passed all 18 Task 9 routes and two exact posting replays on disposable PostgreSQL. Authenticated run `P99-450875951548` verified the tested artifact and preserved the persistent evidence. [Acceptance report](backend/docs/TASK9_FINAL_ACCEPTANCE_REPORT.md) · [Performance report](backend/docs/TASK9_PERFORMANCE_REPORT.md) · [Release manifest](backend/docs/TASK9_RELEASE_MANIFEST.md)
 
 ## Inventory Integrity
 
@@ -298,7 +297,7 @@ Public production deployment requires additional infrastructure and security har
 - [x] Inventory Core
 - [x] Purchasing and Goods Receipt
 - [x] Sales Order and Goods Issue
-- [ ] Stock Transfer and Adjustment
+- [x] Stock Transfer and Adjustment
 
 ## Release History
 
@@ -310,7 +309,7 @@ Public production deployment requires additional infrastructure and security har
 | v0.6.0 | Inventory Core | Released |
 | v0.7.0 | Purchasing and Goods Receipt | Released |
 | v0.8.0 | Sales Order and Goods Issue | Released |
-| v0.9.0 | Stock Transfer and Adjustment | In Development |
+| v0.9.0 | Stock Transfer and Adjustment | Released |
 
 ## Project Status
 

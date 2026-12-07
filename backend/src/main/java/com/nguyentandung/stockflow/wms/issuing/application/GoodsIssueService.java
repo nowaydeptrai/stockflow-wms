@@ -381,6 +381,8 @@ public class GoodsIssueService {
         if (!posting.save(actorId, version, fingerprint, result)) {
             throw conflict("Goods issue posting identity conflicts");
         }
+        requireSession(actor(), source.warehouseId(),
+                "GOODS_ISSUE_COMPLETE", "SALES_ORDER_READ", "INVENTORY_RESERVE", "UNIT_READ", "PRODUCT_READ");
         return result;
     }
 

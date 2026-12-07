@@ -1,0 +1,936 @@
+{
+  "info": {
+    "name": "StockFlow Task 9 — Transfer and Adjustment Acceptance",
+    "description": "18 Task 9 route examples. List requests use the read-only target. Every other request requires an explicitly enabled disposable loopback backend and fixture IDs. See the Task 9 section of postman/README.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Scoped read-only lists",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const target = pm.environment.get('base_url');",
+              "const address = /^http:\\/\\/127\\.0\\.0\\.1:([1-9]\\d{0,4})$/.exec(target || '');",
+              "const task9ResolvedUrl = pm.variables.replaceIn(pm.request.url.toString());",
+              "if (!address || Number(address[1]) > 65535 || !task9ResolvedUrl.startsWith(target + '/')) {",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "Transfer list",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_TRANSFER_READ. Active document warehouse scope.",
+            "header": [],
+            "url": "{{base_url}}/api/v1/stock-transfers?page=0&size=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.content).to.be.an('array');",
+                  "  pm.expect(data.totalElements).to.be.at.least(0);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Adjustment list",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_ADJUSTMENT_READ. Active document warehouse scope.",
+            "header": [],
+            "url": "{{base_url}}/api/v1/stock-adjustments?page=0&size=20"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.content).to.be.an('array');",
+                  "  pm.expect(data.totalElements).to.be.at.least(0);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Isolated transfer journey",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const target = pm.environment.get('isolated_base_url');",
+              "const address = /^http:\\/\\/127\\.0\\.0\\.1:([1-9]\\d{0,4})$/.exec(target || '');",
+              "const task9ResolvedUrl = pm.variables.replaceIn(pm.request.url.toString());",
+              "if (!address || Number(address[1]) > 65535 || !task9ResolvedUrl.startsWith(target + '/') || address[1] === '8080' || target === pm.environment.get('base_url') || pm.environment.get('allow_isolated_mutations') !== 'true') {",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "Create transfer draft",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_TRANSFER_CREATE, UNIT_READ, PRODUCT_READ.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-transfers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sourceWarehouseId\":{{source_warehouse_id}},\"destinationWarehouseId\":{{destination_warehouse_id}},\"lines\":[{\"sourceLocationId\":{{source_location_id}},\"destinationLocationId\":{{destination_location_id}},\"productId\":{{product_id}},\"enteredUnitId\":{{base_unit_id}},\"enteredQuantity\":2}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('DRAFT');",
+                  "  pm.environment.set('transfer_id', data.document.id);",
+                  "  pm.environment.set('transfer_version', data.document.version);",
+                  "  pm.environment.unset('transfer_operation_uuid');",
+                  "  pm.environment.unset('transfer_receipt');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit transfer draft",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_TRANSFER_CREATE, active scope, exact draft version.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-transfers/{{transfer_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{transfer_version}},\"note\":\"Isolated acceptance example\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('DRAFT');",
+                  "  pm.environment.set('transfer_id', data.document.id);",
+                  "  pm.environment.set('transfer_version', data.document.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Submit transfer",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_TRANSFER_CREATE, UNIT_READ, PRODUCT_READ.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-transfers/{{transfer_id}}/submit",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{transfer_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('PENDING_APPROVAL');",
+                  "  pm.environment.set('transfer_id', data.document.id);",
+                  "  pm.environment.set('transfer_version', data.document.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approve transfer",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_checker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_TRANSFER_APPROVE, UNIT_READ, PRODUCT_READ. The checker differs from the creator and submitter.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-transfers/{{transfer_id}}/approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{transfer_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('CONFIRMED');",
+                  "  pm.environment.set('transfer_id', data.document.id);",
+                  "  pm.environment.set('transfer_version', data.document.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Post or replay transfer",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_TRANSFER_COMPLETE and active scope. First posting also requires UNIT_READ and PRODUCT_READ. Repeat with the admitted version and original UUID.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{transfer_operation_uuid}}"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-transfers/{{transfer_id}}/post",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{transfer_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('transfer_operation_uuid')) pm.environment.set('transfer_operation_uuid', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.status).to.equal('COMPLETED');",
+                  "  pm.expect(data.lines[0].movements.length).to.equal(2);",
+                  "  const prior = pm.environment.get('transfer_receipt');",
+                  "  if (prior) pm.expect(data).to.eql(JSON.parse(prior));",
+                  "  pm.environment.set('transfer_receipt', JSON.stringify(data));",
+                  "  if (!prior) pm.execution.setNextRequest(pm.info.requestId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Read completed transfer",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_TRANSFER_READ and active scope.",
+            "header": [],
+            "url": "{{isolated_base_url}}/api/v1/stock-transfers/{{transfer_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('COMPLETED');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reconcile transfer",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_TRANSFER_READ, INVENTORY_READ and active scope. INVENTORY_COST_READ controls monetary evidence.",
+            "header": [],
+            "url": "{{isolated_base_url}}/api/v1/stock-transfers/{{transfer_id}}/reconciliation?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.reconciliationStatus).to.equal('VERIFIED');",
+                  "  pm.expect(data.movements.length).to.equal(1);",
+                  "  pm.expect(data.nextAfterId).to.be.a('number');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Isolated adjustment journey",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const target = pm.environment.get('isolated_base_url');",
+              "const address = /^http:\\/\\/127\\.0\\.0\\.1:([1-9]\\d{0,4})$/.exec(target || '');",
+              "const task9ResolvedUrl = pm.variables.replaceIn(pm.request.url.toString());",
+              "if (!address || Number(address[1]) > 65535 || !task9ResolvedUrl.startsWith(target + '/') || address[1] === '8080' || target === pm.environment.get('base_url') || pm.environment.get('allow_isolated_mutations') !== 'true') {",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "Create adjustment draft",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_ADJUSTMENT_CREATE, UNIT_READ, PRODUCT_READ. ADMIN-only STOCK_ADJUSTMENT_COST_WRITE for an increase.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-adjustments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"warehouseId\":{{source_warehouse_id}},\"reason\":\"Isolated count\",\"lines\":[{\"locationId\":{{source_location_id}},\"productId\":{{product_id}},\"enteredUnitId\":{{base_unit_id}},\"enteredQuantity\":3,\"direction\":\"INCREASE\",\"evidenceReference\":\"POSTMAN-IN\",\"positiveUnitCost\":1.25},{\"locationId\":{{source_location_id}},\"productId\":{{product_id}},\"enteredUnitId\":{{base_unit_id}},\"enteredQuantity\":1,\"direction\":\"DECREASE\",\"evidenceReference\":\"POSTMAN-OUT\"}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('DRAFT');",
+                  "  pm.environment.set('adjustment_id', data.document.id);",
+                  "  pm.environment.set('adjustment_version', data.document.version);",
+                  "  pm.environment.unset('adjustment_operation_uuid');",
+                  "  pm.environment.unset('adjustment_receipt');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edit adjustment draft",
+          "request": {
+            "method": "PATCH",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_ADJUSTMENT_CREATE, active scope, exact draft version.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-adjustments/{{adjustment_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{adjustment_version}},\"note\":\"Isolated acceptance example\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('DRAFT');",
+                  "  pm.environment.set('adjustment_id', data.document.id);",
+                  "  pm.environment.set('adjustment_version', data.document.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Submit adjustment",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_ADJUSTMENT_CREATE, UNIT_READ, PRODUCT_READ. ADMIN-only STOCK_ADJUSTMENT_COST_WRITE for an increase.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-adjustments/{{adjustment_id}}/submit",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{adjustment_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('PENDING_APPROVAL');",
+                  "  pm.environment.set('adjustment_id', data.document.id);",
+                  "  pm.environment.set('adjustment_version', data.document.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Approve adjustment",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_checker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_ADJUSTMENT_APPROVE, UNIT_READ, PRODUCT_READ. The checker differs from the creator and submitter. ADMIN-only STOCK_ADJUSTMENT_COST_WRITE for an increase.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-adjustments/{{adjustment_id}}/approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{adjustment_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('CONFIRMED');",
+                  "  pm.environment.set('adjustment_id', data.document.id);",
+                  "  pm.environment.set('adjustment_version', data.document.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Post or replay adjustment",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_ADJUSTMENT_COMPLETE and active scope. First posting also requires UNIT_READ and PRODUCT_READ. ADMIN-only STOCK_ADJUSTMENT_COST_WRITE for an increase. Repeat with the admitted version and original UUID.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{adjustment_operation_uuid}}"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-adjustments/{{adjustment_id}}/post",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{adjustment_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get('adjustment_operation_uuid')) pm.environment.set('adjustment_operation_uuid', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.status).to.equal('COMPLETED');",
+                  "  pm.expect(data.lines[0].movements.length).to.equal(1);",
+                  "  const prior = pm.environment.get('adjustment_receipt');",
+                  "  if (prior) pm.expect(data).to.eql(JSON.parse(prior));",
+                  "  pm.environment.set('adjustment_receipt', JSON.stringify(data));",
+                  "  if (!prior) pm.execution.setNextRequest(pm.info.requestId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Read completed adjustment",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_ADJUSTMENT_READ and active scope. INVENTORY_READ and INVENTORY_COST_READ control positive cost fields.",
+            "header": [],
+            "url": "{{isolated_base_url}}/api/v1/stock-adjustments/{{adjustment_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('COMPLETED');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reconcile adjustment",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_ADJUSTMENT_READ, INVENTORY_READ and active scope. INVENTORY_COST_READ controls monetary evidence.",
+            "header": [],
+            "url": "{{isolated_base_url}}/api/v1/stock-adjustments/{{adjustment_id}}/reconciliation?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.reconciliationStatus).to.equal('VERIFIED');",
+                  "  pm.expect(data.movements.length).to.equal(1);",
+                  "  pm.expect(data.nextAfterId).to.be.a('number');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Isolated cancellation examples",
+      "description": "Run individually with separately prepared DRAFT documents.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const target = pm.environment.get('isolated_base_url');",
+              "const address = /^http:\\/\\/127\\.0\\.0\\.1:([1-9]\\d{0,4})$/.exec(target || '');",
+              "const task9ResolvedUrl = pm.variables.replaceIn(pm.request.url.toString());",
+              "if (!address || Number(address[1]) > 65535 || !task9ResolvedUrl.startsWith(target + '/') || address[1] === '8080' || target === pm.environment.get('base_url') || pm.environment.get('allow_isolated_mutations') !== 'true') {",
+              "  pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "Cancel separate transfer draft",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_TRANSFER_CREATE for DRAFT, or STOCK_TRANSFER_APPROVE for PENDING_APPROVAL and CONFIRMED.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-transfers/{{cancel_transfer_id}}/cancel",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{cancel_transfer_version}},\"reason\":\"Isolated cancellation example\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('CANCELLED');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel separate adjustment draft",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{isolated_maker_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "STOCK_ADJUSTMENT_CREATE for DRAFT, or STOCK_ADJUSTMENT_APPROVE for PENDING_APPROVAL and CONFIRMED.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{isolated_base_url}}/api/v1/stock-adjustments/{{cancel_adjustment_id}}/cancel",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"version\":{{cancel_adjustment_version}},\"reason\":\"Isolated cancellation example\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json().data;",
+                  "  pm.expect(data.document.status).to.equal('CANCELLED');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

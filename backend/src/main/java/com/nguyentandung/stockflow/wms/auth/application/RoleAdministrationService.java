@@ -73,6 +73,9 @@ public class RoleAdministrationService {
         if (requestedCodes.contains(AuthorizationGrants.GLOBAL_WAREHOUSE_ACCESS)) {
             throw new AccessDeniedException("Global warehouse authority is protected");
         }
+        if (requestedCodes.contains(AuthorizationGrants.ADJUSTMENT_COST_WRITE)) {
+            throw new AccessDeniedException("Adjustment cost authority is reserved for ADMIN");
+        }
         actor.requireDelegation(Set.of(), requestedCodes);
         data.replacePermissions(roleId, ids);
         var after = data.rolePermissions(roleId);

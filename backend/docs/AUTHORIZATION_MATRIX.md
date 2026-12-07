@@ -82,6 +82,7 @@ Role assignment grants the permissions listed below. Roles combine by union and 
 | `STOCK_ADJUSTMENT_CREATE` | ✓ | ✓ | ✓ | ✓ |  |  |
 | `STOCK_ADJUSTMENT_APPROVE` | ✓ | ✓ |  |  |  |  |
 | `STOCK_ADJUSTMENT_COMPLETE` | ✓ | ✓ |  |  |  |  |
+| `STOCK_ADJUSTMENT_COST_WRITE` | ✓ |  |  |  |  |  |
 | `AUDIT_READ` | ✓ |  |  |  |  |  |
 | `REPORT_READ` | ✓ | ✓ |  |  | ✓ |  |
 
@@ -152,3 +153,29 @@ Phase 8.6 documents the authorized read-only Sales Order fulfillment, evidence a
 Phase 8.7 verifies the existing default grants and independent warehouse scope for all 20 Task 8 endpoints. The route matrix distinguishes the grants for initial posting, exact replay, credential issuance and redemption, and each fulfillment projection. [Task 8 security audit](SALES_SECURITY_AUTHORIZATION_AUDIT.md)
 
 Phase 8.9 consolidates the capability checks for all six system roles. The integrated journey exercises a scoped Warehouse Manager, an unassigned Storekeeper and an administrator. Sales price and Inventory cost projection remain independently authorized. [Final acceptance](TASK8_FINAL_ACCEPTANCE_REPORT.md)
+
+## Phase 9.1 Stock Transfer drafts
+
+List and detail require STOCK_TRANSFER_READ. Create and draft PATCH require STOCK_TRANSFER_CREATE, plus UNIT_READ and PRODUCT_READ when resolving new or replacement lines. All four routes require active scope over both stored or requested warehouses. Global warehouse access still requires both warehouses to be active. A mutation caller with CREATE and without READ receives only the ID, status and version. Existing role grants are reused. [Transfer draft contract](STOCK_TRANSFER_ADJUSTMENT_API.md)
+
+Phase 9.2 submission requires STOCK_TRANSFER_CREATE. Approval requires STOCK_TRANSFER_APPROVE and a checker different from both the creator and submitter, including for ADMIN. Both require UNIT_READ and PRODUCT_READ to revalidate line snapshots. Cancellation requires CREATE for DRAFT or APPROVE for PENDING_APPROVAL and CONFIRMED, plus a reason. All three routes require both active warehouse scopes, and mutation details require READ. [Lifecycle contract](STOCK_TRANSFER_ADJUSTMENT_API.md)
+
+Phase 9.3 first posting requires STOCK_TRANSFER_COMPLETE, UNIT_READ and PRODUCT_READ and both active warehouse scopes. Exact replay requires current COMPLETE and both scopes and returns an operational receipt. Inventory movement source projection and reference filters additionally require STOCK_TRANSFER_READ and both active scopes. The local movement leg remains accessible under its existing Inventory read grant and warehouse scope. [Posting contract](STOCK_TRANSFER_ADJUSTMENT_API.md)
+
+## Phase 9.7 Task 9 route audit
+
+The stock transfer and adjustment route families share the following matrix. Every row requires an authenticated session and active scope over the document's single adjustment warehouse or both transfer warehouses. ADMIN uses the existing global grant over active warehouses.
+
+| Route in each family | Eligible seeded roles | Additional conditions |
+| --- | --- | --- |
+| GET collection and GET detail | ADMIN, WAREHOUSE_MANAGER, STOREKEEPER, WAREHOUSE_STAFF, ACCOUNTANT | Document READ. Collection applies scope before counts and pagination. |
+| POST collection, PATCH detail and POST submit | ADMIN, WAREHOUSE_MANAGER, STOREKEEPER, WAREHOUSE_STAFF | Document CREATE. UNIT_READ and PRODUCT_READ for line resolution and submission. |
+| POST approve | ADMIN, WAREHOUSE_MANAGER | Document APPROVE, UNIT_READ and PRODUCT_READ. Approver differs from both creator and submitter. |
+| POST cancel | ADMIN, WAREHOUSE_MANAGER, STOREKEEPER, WAREHOUSE_STAFF in DRAFT. ADMIN and WAREHOUSE_MANAGER in PENDING_APPROVAL or CONFIRMED. | CREATE for DRAFT, APPROVE otherwise. Exact version and cancellation reason. |
+| POST transfer posting | ADMIN, WAREHOUSE_MANAGER, STOREKEEPER | Transfer COMPLETE. First posting also requires UNIT_READ, PRODUCT_READ and CONFIRMED. |
+| POST adjustment posting | ADMIN, WAREHOUSE_MANAGER | Adjustment COMPLETE. First posting also requires UNIT_READ, PRODUCT_READ and CONFIRMED. |
+| GET reconciliation | ADMIN, WAREHOUSE_MANAGER, STOREKEEPER, WAREHOUSE_STAFF, ACCOUNTANT | Document READ and INVENTORY_READ. Monetary evidence also requires INVENTORY_COST_READ. |
+
+ADMIN alone may add, alter or remove a priced adjustment increase, submit or approve a document containing one, or execute its first posting. Exact replay requires current COMPLETE and active scope and returns an operational receipt. VIEWER can read local Inventory movements with INVENTORY_READ and active movement scope. Source identities and source filters require the corresponding document READ and applicable document scope. An adjustment reference additionally requires its movement and document to belong to the same warehouse. ADMIN and ACCOUNTANT may see authorized adjustment costs and reconciliation monetary evidence within scope. [API contract](STOCK_TRANSFER_ADJUSTMENT_API.md)
+
+Final Task 9 acceptance retains this matrix. Posting rechecks live authority after late UUID waits. Purchasing uses current grants for receipt projection, and Sales reservation admission rechecks SALES_ORDER_READ and INVENTORY_RESERVE after waiting for the source. The integrated regression covers a scoped Warehouse Manager's redacted adjustment reconciliation, allowed exact adjustment replay, and denied one-sided transfer replay. [Final acceptance evidence](TASK9_FINAL_ACCEPTANCE_REPORT.md)

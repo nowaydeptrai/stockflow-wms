@@ -47,11 +47,11 @@ public class StockAdjustmentItem extends BaseEntity {
     private Batch batch;
 
     @Setter
-    @Column(name = "system_quantity", nullable = false, precision = 20, scale = 6)
+    @Column(name = "system_quantity", precision = 20, scale = 6)
     private BigDecimal systemQuantity;
 
     @Setter
-    @Column(name = "counted_quantity", nullable = false, precision = 20, scale = 6)
+    @Column(name = "counted_quantity", precision = 20, scale = 6)
     private BigDecimal countedQuantity;
 
     protected StockAdjustmentItem() {
@@ -74,6 +74,6 @@ public class StockAdjustmentItem extends BaseEntity {
 
     @Transient
     public BigDecimal getQuantityDifference() {
-        return countedQuantity.subtract(systemQuantity);
+        return countedQuantity == null ? null : countedQuantity.subtract(systemQuantity);
     }
 }

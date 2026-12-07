@@ -142,6 +142,1914 @@ class SalesOrderIntegrationTests {
         assertThat(task8AuditCount()).isEqualTo(businessAudit);
     }
 
+    private static final String ADJUSTMENTS = "/api/v1/stock-adjustments";
+
+    @Test
+    void adjustmentIncreaseRequiresCostAuthorityAndTwoIndependentAdministrators() throws Exception {
+        long manager = account("WAREHOUSE_MANAGER");
+        long accountant = account("ACCOUNTANT");
+        long submitter = account("ADMIN");
+        long checker = account("ADMIN");
+        for (long user : List.of(manager, accountant)) {
+            jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                    user, warehouse, submitter);
+        }
+        String managerToken = login(manager);
+        String accountantToken = login(accountant);
+        String submitterToken = login(submitter);
+        String checkerToken = login(checker);
+        String outside = login(account("WAREHOUSE_MANAGER"));
+        String viewer = login(account("VIEWER"));
+        var increase = adjustmentLine(location(), unit, "INCREASE");
+        increase.put("positiveUnitCost", new BigDecimal("42.123456"));
+        var beforeInventory = inventory();
+        call(post(ADJUSTMENTS), managerToken, adjustmentDraft(increase), 403);
+        var created = call(post(ADJUSTMENTS), admin, adjustmentDraft(increase), 201);
+        String path = ADJUSTMENTS + "/" + created.at("/document/id").asLong();
+        long lineId = created.at("/lines/0/id").asLong();
+        assertThat(created.at("/lines/0/financial/positiveUnitCost").decimalValue()).isEqualByComparingTo("42.123456");
+        assertThat(call(get(path), managerToken, null, 200).at("/lines/0").has("financial")).isFalse();
+        assertThat(call(get(path), accountantToken, null, 200).at("/lines/0").has("financial")).isTrue();
+        call(get(path), outside, null, 404);
+        call(get(ADJUSTMENTS).param("warehouseId", Long.toString(warehouse)), outside, null, 403);
+        call(get(ADJUSTMENTS), viewer, null, 403);
+        assertThat(call(get(ADJUSTMENTS), outside, null, 200).at("/totalElements").asLong()).isZero();
+        var replacement = adjustmentLine(((Number) increase.get("locationId")).longValue(), unit, "DECREASE");
+        replacement.put("id", lineId);
+        call(patch(path), managerToken, Map.of("version", 0, "lines", List.of(replacement)), 403);
+        call(patch(path), managerToken, Map.of("version", 0, "removeLineIds", List.of(lineId)), 403);
+        assertThat(call(patch(path), managerToken, Map.of("version", 0, "note", "Operational note"), 200)
+                .at("/lines/0").has("financial")).isFalse();
+        call(post(path + "/submit"), managerToken, Map.of("version", 1), 403);
+        call(post(path + "/submit"), submitterToken, Map.of("version", 1), 200);
+        call(post(path + "/approve"), admin, Map.of("version", 2), 403);
+        call(post(path + "/approve"), submitterToken, Map.of("version", 2), 403);
+        call(post(path + "/approve"), managerToken, Map.of("version", 2), 403);
+        assertThat(call(post(path + "/approve"), checkerToken, Map.of("version", 2), 200)
+                .at("/document/approvedBy").asLong()).isEqualTo(checker);
+        assertThat(inventory()).isEqualTo(beforeInventory);
+        assertThat(id("""
+                select count(*) from audit_logs where entity_type='STOCK_ADJUSTMENT' and entity_id=?
+                and to_jsonb(audit_logs)::text like '%42.123456%'
+                """, path.substring(path.lastIndexOf('/') + 1))).isZero();
+    }
+
+    @Test
+    void adjustmentValidatesSignedLineTermsAndKeepsLegacyCountedStock() throws Exception {
+        long location = location();
+        var decrease = adjustmentLine(location, unit, "DECREASE");
+        var invalid = new java.util.HashMap<>(decrease);
+        invalid.put("positiveUnitCost", BigDecimal.ONE);
+        call(post(ADJUSTMENTS), admin, adjustmentDraft(invalid), 400);
+        invalid.put("positiveUnitCost", null);
+        call(post(ADJUSTMENTS), admin, adjustmentDraft(invalid), 400);
+        invalid.remove("positiveUnitCost");
+        invalid.put("direction", "INCREASE");
+        call(post(ADJUSTMENTS), admin, adjustmentDraft(invalid), 400);
+        invalid.put("positiveUnitCost", BigDecimal.ZERO);
+        call(post(ADJUSTMENTS), admin, adjustmentDraft(invalid), 400);
+        invalid = new java.util.HashMap<>(decrease);
+        invalid.put("enteredQuantity", 0);
+        call(post(ADJUSTMENTS), admin, adjustmentDraft(invalid), 400);
+        invalid.put("enteredQuantity", -1);
+        call(post(ADJUSTMENTS), admin, adjustmentDraft(invalid), 400);
+        invalid.remove("evidenceReference");
+        invalid.put("enteredQuantity", 1);
+        call(post(ADJUSTMENTS), admin, adjustmentDraft(invalid), 400);
+        call(post(ADJUSTMENTS), admin, Map.of("warehouseId", warehouse, "lines", List.of(decrease)), 400);
+        long legacy = id("insert into stock_adjustments(code,warehouse_id,reason) values (?,?,'Legacy count') returning id",
+                code(), warehouse);
+        long legacyLine = id("""
+                insert into stock_adjustment_items(stock_adjustment_id,warehouse_id,location_id,product_id,
+                    system_quantity,counted_quantity) values (?,?,?,?,8,6) returning id
+                """, legacy, warehouse, location, product);
+        String legacyPath = ADJUSTMENTS + "/" + legacy;
+        call(get(legacyPath), admin, null, 404);
+        call(patch(legacyPath), admin, Map.of("version", 0, "reason", "Replace"), 404);
+        assertThat(id("""
+                select count(*) from stock_adjustment_items where id=? and system_quantity=8 and counted_quantity=6
+                and direction is null and evidence_reference is null and entered_unit_id is null
+                """, legacyLine)).isEqualTo(1);
+        var created = call(post(ADJUSTMENTS), admin, adjustmentDraft(decrease), 201);
+        assertThat(created.at("/lines/0/direction").asText()).isEqualTo("DECREASE");
+        assertThat(created.at("/lines/0/baseQuantity").decimalValue()).isEqualByComparingTo("2");
+        assertThat(created.at("/lines/0").has("financial")).isFalse();
+        assertThat(id("""
+                select count(*) from stock_adjustment_items where id=? and system_quantity is null and counted_quantity is null
+                """, created.at("/lines/0/id").asLong())).isEqualTo(1);
+    }
+
+    @Test
+    void adjustmentRevalidatesConversionAndDatabaseFreezesSubmittedEvidence() throws Exception {
+        long pack = id("insert into units(code,name) values (?, 'Adjustment pack') returning id", code());
+        long conversion = id("""
+                insert into unit_conversions(product_id,from_unit_id,to_unit_id,factor)
+                values (?,?,?,12) returning id
+                """, product, pack, unit);
+        var line = adjustmentLine(location(), pack, "DECREASE");
+        var created = call(post(ADJUSTMENTS), admin, adjustmentDraft(line), 201);
+        long document = created.at("/document/id").asLong();
+        long lineId = created.at("/lines/0/id").asLong();
+        String path = ADJUSTMENTS + "/" + document;
+        assertThat(created.at("/lines/0/baseQuantity").decimalValue()).isEqualByComparingTo("24");
+        jdbc.update("update unit_conversions set factor=13,version=version+1 where id=?", conversion);
+        call(post(path + "/submit"), admin, Map.of("version", 0), 409);
+        line.put("id", lineId);
+        call(patch(path), admin, Map.of("version", 0, "lines", List.of(line), "reason", "Recount"), 200);
+        call(post(path + "/submit"), admin, Map.of("version", 0), 409);
+        call(post(path + "/submit"), admin, Map.of("version", 1.5), 400);
+        call(post(path + "/submit"), admin, Map.of("version", 1), 200);
+        assertThatThrownBy(() -> jdbc.update("update stock_adjustments set reason='altered' where id=?", document))
+                .hasStackTraceContaining("Submitted and terminal adjustments are immutable");
+        assertThatThrownBy(() -> jdbc.update("update stock_adjustment_items set evidence_reference='other' where id=?", lineId))
+                .hasStackTraceContaining("Frozen adjustment lines are immutable");
+        assertThatThrownBy(() -> jdbc.update("delete from stock_adjustment_items where id=?", lineId))
+                .hasStackTraceContaining("Frozen adjustment lines are immutable");
+        assertThatThrownBy(() -> jdbc.update("""
+                update stock_adjustments set status='CONFIRMED', version=version+1, approved_at=statement_timestamp(),
+                    approved_by=submitted_by, updated_by=submitted_by where id=?
+                """, document)).hasStackTraceContaining("ck_adjustment_workflow");
+        jdbc.update("update unit_conversions set factor=14,version=version+1 where id=?", conversion);
+        long manager = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)", manager, warehouse, manager);
+        String checker = login(manager);
+        call(post(path + "/approve"), checker, Map.of("version", 2), 409);
+        var cancelled = call(post(path + "/cancel"), checker, Map.of("version", 2, "reason", "Conversion changed"), 200);
+        assertThat(cancelled.at("/lines/0/baseQuantity").decimalValue()).isEqualByComparingTo("26");
+    }
+
+    @Test
+    void adjustmentLifecycleSerializesCompetingWritesAndRollsBackRequiredAudit() throws Exception {
+        var created = call(post(ADJUSTMENTS), admin, adjustmentDraft(adjustmentLine(location(), unit, "DECREASE")), 201);
+        String path = ADJUSTMENTS + "/" + created.at("/document/id").asLong();
+        var tables = List.of("stock_adjustments", "stock_adjustment_items", "document_sequences", "audit_logs");
+        var before = fingerprints(tables);
+        var economicBefore = inventory();
+        jdbc.execute("""
+                create function reject_adjustment_submission_audit() returns trigger language plpgsql as $$
+                begin
+                    if new.action = 'STOCK_ADJUSTMENT_SUBMITTED' then
+                        raise exception 'isolated adjustment audit failure';
+                    end if;
+                    return new;
+                end;
+                $$;
+                create trigger reject_adjustment_submission_audit before insert on audit_logs
+                for each row execute function reject_adjustment_submission_audit();
+                """);
+        try {
+            assertThatThrownBy(() -> call(post(path + "/submit"), admin, Map.of("version", 0), 200))
+                    .hasStackTraceContaining("isolated adjustment audit failure");
+        } finally {
+            jdbc.execute("drop trigger reject_adjustment_submission_audit on audit_logs");
+            jdbc.execute("drop function reject_adjustment_submission_audit()");
+        }
+        assertThat(fingerprints(tables)).isEqualTo(before);
+        assertThat(raceTransferWrites(
+                post(path + "/submit"), admin, Map.of("version", 0),
+                patch(path), admin, Map.of("version", 0, "note", "Competing edit")))
+                .containsExactlyInAnyOrder(200, 409);
+        var current = call(get(path), admin, null, 200);
+        long version = current.at("/document/version").asLong();
+        if (current.at("/document/status").asText().equals("DRAFT")) {
+            call(post(path + "/submit"), admin, Map.of("version", version), 200);
+            version++;
+        }
+        String checker = login(account("ADMIN"));
+        assertThat(raceTransferWrites(
+                post(path + "/approve"), checker, Map.of("version", version),
+                post(path + "/cancel"), admin, Map.of("version", version, "reason", "Competing cancellation")))
+                .containsExactlyInAnyOrder(200, 409);
+        assertThat(call(get(path), admin, null, 200).at("/document/version").asLong()).isEqualTo(version + 1);
+        assertThat(inventory()).isEqualTo(economicBefore);
+    }
+
+    @Test
+    void adjustmentPostingAppliesApprovedIncreaseAndWeightedDecreaseWithExactDepletion() throws Exception {
+        long balance = valuedBalance();
+        long location = balanceLocation(balance);
+        long mixed = confirmedAdjustment(List.of(adjustmentPostingLine(location, 20, "75000"),
+                adjustmentPostingLine(location, 30, null)));
+        var key = UUID.randomUUID();
+        var receipt = postAdjustment(mixed, key, admin, 2, 200);
+        assertThat(receipt.at("/status").asText()).isEqualTo("COMPLETED");
+        assertThat(receipt.at("/lines/0/movements/0/signedBaseQuantity").asInt()).isEqualTo(20);
+        assertThat(receipt.at("/lines/1/movements/0/signedBaseQuantity").asInt()).isEqualTo(-30);
+        assertThat(receipt.toString()).doesNotContain("75000", "currency", "unitCost", "valueDelta");
+        assertTransferPool(warehouse, "90", "4875000");
+        assertThat(jdbc.queryForList("""
+                select e.value_delta from stock_posting_evidence e join stock_movements m on m.id=e.movement_id
+                where m.ref_type='STOCK_ADJUSTMENT' and m.ref_id=? order by m.ref_line_id
+                """, BigDecimal.class, mixed)).containsExactly(new BigDecimal("1500000.000000000000"),
+                new BigDecimal("-1625000.000000000000"));
+        assertThat(postAdjustment(mixed, key, admin, 2, 200)).isEqualTo(receipt);
+        postAdjustment(mixed, key, admin, 3, 409);
+        long depletion = confirmedAdjustment(List.of(adjustmentPostingLine(location, 90, null)));
+        postAdjustment(depletion, key, admin, 2, 409);
+        postAdjustment(depletion, UUID.randomUUID(), admin, 2, 200);
+        assertTransferPool(warehouse, "0", "0");
+        long firstPoolWarehouse = transferWarehouse();
+        long firstLocation = transferLocation(firstPoolWarehouse);
+        long first = confirmedAdjustment(firstPoolWarehouse, List.of(adjustmentPostingLine(firstLocation, 3, "0.333333")));
+        postAdjustment(first, UUID.randomUUID(), admin, 2, 200);
+        assertTransferPool(firstPoolWarehouse, "3", "0.999999");
+    }
+
+    @Test
+    void adjustmentPostingProtectsReservationsAndRechecksScopedReplayAuthority() throws Exception {
+        long balance = valuedBalance();
+        long location = balanceLocation(balance);
+        long order = confirmedOrder(20);
+        allocate(order, firstLine(order), balance, 20, UUID.randomUUID(), 200);
+        long unsafe = confirmedAdjustment(List.of(adjustmentPostingLine(location, 5, "75000"),
+                adjustmentPostingLine(location, 81, null)));
+        var before = inventory();
+        postAdjustment(unsafe, UUID.randomUUID(), admin, 2, 422);
+        assertThat(inventory()).isEqualTo(before);
+
+        long manager = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                manager, warehouse, manager);
+        String token = login(manager);
+        long increase = confirmedAdjustment(List.of(adjustmentPostingLine(location, 2, "75000")));
+        var key = UUID.randomUUID();
+        postAdjustment(increase, key, token, 2, 403);
+        var posted = postAdjustment(increase, key, admin, 2, 200);
+        assertThat(postAdjustment(increase, key, token, 2, 200)).isEqualTo(posted);
+
+        long decrease = confirmedAdjustment(List.of(adjustmentPostingLine(location, 82, null)));
+        postAdjustment(decrease, UUID.randomUUID(), token, 2, 200);
+        assertThat(jdbc.queryForObject("select quantity_on_hand from stock_balances where id=?", BigDecimal.class, balance))
+                .isEqualByComparingTo("20");
+        assertThat(jdbc.queryForObject("select quantity_reserved from stock_balances where id=?", BigDecimal.class, balance))
+                .isEqualByComparingTo("20");
+        jdbc.update("delete from user_warehouse_access where user_id=? and warehouse_id=?", manager, warehouse);
+        postAdjustment(increase, key, token, 2, 404);
+        call(post("/api/v1/auth/logout"), token, null, 200);
+        postAdjustment(increase, key, token, 2, 401);
+    }
+
+    @Test
+    void adjustmentPostingSerializesReplayAndSharedReceiptValuation() throws Exception {
+        long opening = valuedBalance();
+        long location = balanceLocation(opening);
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(location, 20, "75000")));
+        var key = UUID.randomUUID();
+        assertThat(raceTransferPosting(adjustmentPostRequest(adjustment, key), adjustmentPostRequest(adjustment, key)))
+                .containsExactly(200, 200);
+        assertThat(id("select count(*) from stock_movements where ref_type='STOCK_ADJUSTMENT' and ref_id=?", adjustment))
+                .isEqualTo(1);
+        long next = confirmedAdjustment(List.of(adjustmentPostingLine(location, 2, "25000")));
+        long receipt = prepareReceipt(List.of(line(unit, 5, 70000)), List.of(location), List.of(5));
+        var purchase = post("/api/v1/goods-receipts/" + receipt + "/post").header("Idempotency-Key", UUID.randomUUID().toString());
+        assertThat(raceTransferPosting(adjustmentPostRequest(next, UUID.randomUUID()), purchase))
+                .containsExactly(200, 200);
+        assertTransferPool(warehouse, "127", "6900000");
+    }
+
+    @Test
+    void adjustmentPostingRollsBackInjectedFailuresAndRejectsIncompleteDatabaseEvidence() throws Exception {
+        long location = balanceLocation(valuedBalance());
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(location, 2, "75000"),
+                adjustmentPostingLine(location, 1, null)));
+        var key = UUID.randomUUID();
+        var tables = List.of("stock_adjustments", "stock_adjustment_items", "audit_logs",
+                "stock_adjustment_posting_operations");
+        var before = fingerprints(tables);
+        var economicBefore = inventory();
+        assertThatThrownBy(() -> jdbc.update("""
+                update stock_adjustments set status='COMPLETED', version=version+1,
+                    updated_by=approved_by, updated_at=statement_timestamp() where id=?
+                """, adjustment)).hasStackTraceContaining("Incomplete supported adjustment posting");
+
+        jdbc.execute("""
+                create function reject_adjustment_test_effect() returns trigger language plpgsql as $$
+                begin
+                    if tg_table_name='stock_posting_evidence' then
+                        if new.value_delta < 0 then raise exception 'isolated adjustment posting failure'; end if;
+                    elsif tg_table_name='stock_adjustment_posting_operations' then
+                        raise exception 'isolated adjustment posting failure';
+                    elsif new.action='STOCK_ADJUSTMENT_POSTED' then
+                        raise exception 'isolated adjustment posting failure';
+                    end if;
+                    return new;
+                end;
+                $$;
+                """);
+        try {
+            for (String table : List.of("stock_posting_evidence", "stock_adjustment_posting_operations", "audit_logs")) {
+                jdbc.execute("create trigger reject_adjustment_test_effect before insert on " + table
+                        + " for each row execute function reject_adjustment_test_effect()");
+                try {
+                    assertThatThrownBy(() -> postAdjustment(adjustment, key, admin, 2, 200))
+                            .hasStackTraceContaining("isolated adjustment posting failure");
+                } finally {
+                    jdbc.execute("drop trigger reject_adjustment_test_effect on " + table);
+                }
+                assertThat(fingerprints(tables)).isEqualTo(before);
+                assertThat(inventory()).isEqualTo(economicBefore);
+            }
+        } finally {
+            jdbc.execute("drop function reject_adjustment_test_effect()");
+        }
+        postAdjustment(adjustment, key, admin, 2, 200);
+        assertThatThrownBy(() -> jdbc.update("delete from stock_adjustment_posting_operations where adjustment_id=?", adjustment))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+    }
+
+    private Map<String, Object> adjustmentPostingLine(long location, int quantity, String cost) {
+        var line = adjustmentLine(location, unit, cost == null ? "DECREASE" : "INCREASE");
+        line.put("enteredQuantity", quantity);
+        if (cost != null) {
+            line.put("positiveUnitCost", new BigDecimal(cost));
+        }
+        return line;
+    }
+
+    private long confirmedAdjustment(List<Map<String, Object>> lines) throws Exception {
+        return confirmedAdjustment(warehouse, lines);
+    }
+
+    private long confirmedAdjustment(long owner, List<Map<String, Object>> lines) throws Exception {
+        long document = call(post(ADJUSTMENTS), admin,
+                Map.of("warehouseId", owner, "reason", "Posting test count", "lines", lines), 201)
+                .at("/document/id").asLong();
+        String path = ADJUSTMENTS + "/" + document;
+        call(post(path + "/submit"), admin, Map.of("version", 0), 200);
+        call(post(path + "/approve"), login(account("ADMIN")), Map.of("version", 1), 200);
+        return document;
+    }
+
+    private MockHttpServletRequestBuilder adjustmentPostRequest(long adjustment, UUID key) {
+        return post(ADJUSTMENTS + "/" + adjustment + "/post").header("Idempotency-Key", key.toString());
+    }
+
+    private JsonNode postAdjustment(long adjustment, UUID key, String token, long version, int expected) throws Exception {
+        return call(adjustmentPostRequest(adjustment, key), token, Map.of("version", version), expected);
+    }
+
+    @Test
+    void task9ReconciliationChecksCompleteTransfersAndSignedAdjustmentsBeforePaging() throws Exception {
+        long source = balanceLocation(valuedBalance());
+        long destinationWarehouse = transferWarehouse();
+        long destination = transferLocation(destinationWarehouse);
+        long transfer = confirmedTransfer(warehouse, destinationWarehouse, List.of(postingLine(source, destination, 10)));
+        postTransfer(transfer, UUID.randomUUID(), admin, 2, 200);
+        String route = TRANSFERS + "/" + transfer + "/reconciliation";
+        var before = task9ReconciliationFingerprints();
+        var first = call(get(route).param("limit", "1"), admin, null, 200);
+        assertThat(first.path("reconciliationStatus").asText()).isEqualTo("VERIFIED");
+        assertThat(first.at("/lines/0/legs/0/verifiedSignedQuantity").asInt()).isEqualTo(-10);
+        assertThat(first.at("/lines/0/legs/1/verifiedSignedQuantity").asInt()).isEqualTo(10);
+        assertThat(first.at("/lines/0/legs/0/financial/valueDelta").decimalValue()).isEqualByComparingTo("-500000");
+        assertThat(first.at("/lines/0/legs/1/financial/valueDelta").decimalValue()).isEqualByComparingTo("500000");
+        var second = call(get(route).param("limit", "1").param("afterMovementId", first.path("nextAfterId").asText()),
+                admin, null, 200);
+        assertThat(second.path("lines")).isEqualTo(first.path("lines"));
+        assertThat(second.path("movements").size()).isEqualTo(1);
+        assertThat(second.path("nextAfterId").isNull()).isTrue();
+        long manager = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                manager, warehouse, manager);
+        String scoped = login(manager);
+        call(get(route), scoped, null, 404);
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                manager, destinationWarehouse, manager);
+        var redacted = call(get(route), scoped, null, 200);
+        assertThat(redacted.path("reconciliationStatus")).isEqualTo(first.path("reconciliationStatus"));
+        assertThat(redacted.at("/lines/0/legs/0").has("financial")).isFalse();
+        call(get(route).param("financial", "true"), scoped, null, 400);
+        call(get(route).param("limit", "1", "2"), scoped, null, 400);
+        call(get(route).param("afterMovementId", "0"), scoped, null, 400);
+        call(get(route), login(account("VIEWER")), null, 403);
+        assertThat(task9ReconciliationFingerprints()).isEqualTo(before);
+
+        long same = confirmedTransfer(warehouse, warehouse, List.of(postingLine(source, location(), 2)));
+        postTransfer(same, UUID.randomUUID(), admin, 2, 200);
+        var neutral = call(get(TRANSFERS + "/" + same + "/reconciliation"), admin, null, 200);
+        assertThat(neutral.at("/lines/0/legs/0/financial/valueDelta").decimalValue()).isEqualByComparingTo("0");
+        assertThat(neutral.at("/lines/0/legs/1/financial/valueDelta").decimalValue()).isEqualByComparingTo("0");
+
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(source, 2, "20000"),
+                adjustmentPostingLine(source, 1, null)));
+        postAdjustment(adjustment, UUID.randomUUID(), admin, 2, 200);
+        var adjusted = call(get(ADJUSTMENTS + "/" + adjustment + "/reconciliation"), admin, null, 200);
+        assertThat(adjusted.path("reconciliationStatus").asText()).isEqualTo("VERIFIED");
+        assertThat(adjusted.at("/lines/0/legs/0/financial/valueDelta").decimalValue()).isEqualByComparingTo("40000");
+        assertThat(adjusted.at("/lines/1/legs/0/verifiedSignedQuantity").asInt()).isEqualTo(-1);
+    }
+
+    @Test
+    void task9ReconciliationSeparatesMissingContradictoryAndMonetaryEvidence() throws Exception {
+        long source = balanceLocation(valuedBalance());
+        long destinationWarehouse = transferWarehouse();
+        long destination = transferLocation(destinationWarehouse);
+        long transfer = confirmedTransfer(warehouse, destinationWarehouse, List.of(postingLine(source, destination, 10)));
+        var posted = postTransfer(transfer, UUID.randomUUID(), admin, 2, 200);
+        long outgoing = posted.at("/lines/0/movements/0/movementId").asLong();
+        long incoming = posted.at("/lines/0/movements/1/movementId").asLong();
+        String route = TRANSFERS + "/" + transfer + "/reconciliation";
+        jdbc.execute("alter table stock_posting_evidence disable trigger stock_posting_evidence_append_only");
+        try {
+            jdbc.update("update stock_posting_evidence set value_delta=value_delta+1 where movement_id=?", incoming);
+            var monetary = call(get(route), admin, null, 200);
+            assertThat(monetary.path("reconciliationStatus").asText()).isEqualTo("VERIFIED");
+            assertThat(monetary.at("/lines/0/legs/1/financial/financialEvidenceStatus").asText()).isEqualTo("DISCREPANCY");
+            jdbc.update("delete from stock_posting_evidence where movement_id=?", outgoing);
+        } finally {
+            jdbc.execute("alter table stock_posting_evidence enable trigger stock_posting_evidence_append_only");
+        }
+        var missing = call(get(route).param("afterMovementId", Long.toString(incoming)), admin, null, 200);
+        assertThat(missing.path("reconciliationStatus").asText()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(missing.path("movements").isEmpty()).isTrue();
+        assertThat(missing.at("/lines/0/legs/0/verifiedSignedQuantity").isNull()).isTrue();
+
+        jdbc.execute("alter table stock_movements disable trigger stock_movements_append_only");
+        try {
+            jdbc.update("update stock_movements set quantity=quantity+1 where id=?", incoming);
+            assertThat(call(get(route).param("limit", "1"), admin, null, 200)
+                    .path("reconciliationStatus").asText()).isEqualTo("DISCREPANCY");
+        } finally {
+            jdbc.execute("alter table stock_movements enable trigger stock_movements_append_only");
+        }
+
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(source, 2, "20000")));
+        postAdjustment(adjustment, UUID.randomUUID(), admin, 2, 200);
+        jdbc.execute("alter table stock_adjustment_posting_operations disable trigger stock_adjustment_posting_operations_append_only");
+        try {
+            jdbc.update("delete from stock_adjustment_posting_operations where adjustment_id=?", adjustment);
+            assertThat(call(get(ADJUSTMENTS + "/" + adjustment + "/reconciliation"), admin, null, 200)
+                    .path("reconciliationStatus").asText()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        } finally {
+            jdbc.execute("alter table stock_adjustment_posting_operations enable trigger stock_adjustment_posting_operations_append_only");
+        }
+    }
+
+    @Test
+    void task9ReconciliationUsesOneReadOnlySnapshotDuringPosting() throws Exception {
+        long source = balanceLocation(valuedBalance());
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(source, 2, "20000")));
+        String route = ADJUSTMENTS + "/" + adjustment + "/reconciliation";
+        var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactions.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            snapshot.executeWithoutResult(tx -> {
+                assertThat(jdbc.queryForObject("show transaction_read_only", String.class)).isEqualTo("on");
+                assertThat(jdbc.queryForObject("select status from stock_adjustments where id=?", String.class, adjustment))
+                        .isEqualTo("CONFIRMED");
+                try {
+                    pool.submit(() -> postAdjustment(adjustment, UUID.randomUUID(), admin, 2, 200)).get(10, TimeUnit.SECONDS);
+                    var view = call(get(route), admin, null, 200);
+                    assertThat(view.path("status").asText()).isEqualTo("CONFIRMED");
+                    assertThat(view.path("reconciliationStatus").asText()).isEqualTo("VERIFIED");
+                    assertThat(view.path("movements").isEmpty()).isTrue();
+                    assertThat(view.at("/lines/0/legs/0/verifiedSignedQuantity").asInt()).isZero();
+                } catch (Exception error) {
+                    throw new IllegalStateException(error);
+                }
+            });
+        }
+        var current = call(get(route), admin, null, 200);
+        assertThat(current.path("status").asText()).isEqualTo("COMPLETED");
+        assertThat(current.path("movements").size()).isEqualTo(1);
+    }
+
+    @Test
+    void task9ReconciliationUsesTargetKeysWithDeepLegacyAndUnrelatedHistory() {
+        transactions.executeWithoutResult(tx -> {
+            int targetRows = 1200;
+            int unrelatedRows = 25000;
+            long location = location();
+            long actor = account("ADMIN");
+            long legacy = id("insert into stock_adjustments(code,warehouse_id,reason) values (?,?,'Historical count') returning id",
+                    code(), warehouse);
+            long unrelated = id("insert into stock_adjustments(code,warehouse_id,reason) values (?,?,'Unrelated count') returning id",
+                    code(), warehouse);
+            jdbc.update("""
+                    insert into stock_movements(warehouse_id,location_id,product_id,movement_type,quantity,unit_cost,
+                        ref_type,ref_id,ref_line_id,posting_key,created_by)
+                    select ?,?,?,'ADJUSTMENT',1,0,'STOCK_ADJUSTMENT',?,n,'phase96-other:' || ? || ':' || n,?
+                    from generate_series(1,?) n
+                    """, warehouse, location, product, unrelated, unrelated, actor, unrelatedRows);
+            jdbc.update("""
+                    with lines as (
+                        insert into stock_adjustment_items(stock_adjustment_id,warehouse_id,location_id,product_id,
+                            system_quantity,counted_quantity)
+                        select ?,?,?,?,3,4 from generate_series(1,?) returning id
+                    )
+                    insert into stock_movements(warehouse_id,location_id,product_id,movement_type,quantity,unit_cost,
+                        ref_type,ref_id,ref_line_id,posting_key,created_by)
+                    select ?,?,?,'ADJUSTMENT',1,0,'STOCK_ADJUSTMENT',?,id,'phase96-target:' || id,? from lines
+                    """, legacy, warehouse, location, product, targetRows, warehouse, location, product, legacy, actor);
+            jdbc.update("insert into inventory_valuation_currency(currency) values ('VND') on conflict do nothing");
+            jdbc.update("""
+                    insert into stock_posting_evidence(movement_id,original_quantity,original_unit_id,base_unit_id,
+                        factor,direction,currency,value_delta)
+                    select id,1,?,?,1,'IDENTITY','VND',0 from stock_movements
+                    where ref_type='STOCK_ADJUSTMENT' and ref_id=?
+                    """, unit, unit, unrelated);
+            jdbc.execute("analyze stock_movements, stock_posting_evidence");
+            long cursor = id("""
+                    select id from stock_movements where ref_type='STOCK_ADJUSTMENT' and ref_id=?
+                    order by id offset 600 limit 1
+                    """, legacy);
+            String evidencePlan = jdbc.queryForObject("""
+                    explain (analyze,buffers,format json)
+                    select m.id,e.original_quantity from stock_movements m left join stock_posting_evidence e on e.movement_id=m.id
+                    where m.ref_type='STOCK_ADJUSTMENT' and m.ref_id=?
+                    """, String.class, legacy);
+            assertThat(evidencePlan).contains("uq_stock_movements_2");
+            String pagePlan = jdbc.queryForObject("""
+                    explain (analyze,buffers,format json)
+                    select id,ref_line_id,movement_type,warehouse_id,location_id,quantity,created_at
+                    from stock_movements where ref_type='STOCK_ADJUSTMENT' and ref_id=? and warehouse_id=?
+                        and id>? order by id limit 21
+                    """, String.class, legacy, warehouse, cursor);
+            var evidence = json.readTree(evidencePlan).get(0);
+            var page = json.readTree(pagePlan).get(0);
+            assertThat(evidence.at("/Plan/Actual Rows").asInt()).isEqualTo(targetRows);
+            assertThat(page.at("/Plan/Actual Rows").asInt()).isEqualTo(21);
+            System.out.printf("PHASE96 target=%d unrelated=%d evidence_ms=%.3f page_ms=%.3f page_rows=%d%n",
+                    targetRows, unrelatedRows, evidence.path("Execution Time").asDouble(), page.path("Execution Time").asDouble(),
+                    page.at("/Plan/Actual Rows").asInt());
+            try {
+                var view = call(get(ADJUSTMENTS + "/" + legacy + "/reconciliation").param("afterMovementId", Long.toString(cursor)),
+                        admin, null, 200);
+                assertThat(view.path("reconciliationStatus").asText()).isEqualTo("INSUFFICIENT_EVIDENCE");
+                assertThat(view.path("lines").size()).isEqualTo(targetRows);
+                assertThat(view.path("movements").size()).isEqualTo(20);
+                assertThat(view.at("/lines/0/legs/0/expectedSignedQuantity").isNull()).isTrue();
+                assertThat(view.at("/lines/0/legs/0/financial/valueDelta").isNull()).isTrue();
+            } catch (Exception error) {
+                throw new IllegalStateException(error);
+            }
+            tx.setRollbackOnly();
+        });
+    }
+
+    private List<String> task9ReconciliationFingerprints() {
+        var states = new ArrayList<>(fingerprints(List.of("stock_transfers", "stock_transfer_items", "stock_adjustments", "stock_adjustment_items",
+                "stock_movements", "stock_posting_evidence", "stock_balances", "stock_reservations", "inventory_valuations",
+                "stock_transfer_posting_operations", "stock_adjustment_posting_operations")));
+        states.add(jdbc.queryForObject("""
+                select md5(coalesce(string_agg(to_jsonb(a)::text,'' order by id),'')) from audit_logs a
+                where entity_type in ('STOCK_TRANSFER','STOCK_ADJUSTMENT')
+                """, String.class));
+        return states;
+    }
+
+    @Test
+    void task9SecurityMatrixChecksEveryRouteForAllSixRoles() throws Exception {
+        long source = balanceLocation(valuedBalance());
+        long otherWarehouse = transferWarehouse();
+        long target = transferLocation(otherWarehouse);
+        long transferred = confirmedTransfer(warehouse, otherWarehouse, List.of(postingLine(source, target, 5)));
+        long adjusted = confirmedAdjustment(List.of(adjustmentPostingLine(source, 2, "12345.654321")));
+        UUID transferKey = UUID.randomUUID();
+        UUID adjustmentKey = UUID.randomUUID();
+        var transferReceipt = postTransfer(transferred, transferKey, admin, 2, 200);
+        var adjustmentReceipt = postAdjustment(adjusted, adjustmentKey, admin, 2, 200);
+        String transferPath = TRANSFERS + "/" + transferred;
+        String adjustmentPath = ADJUSTMENTS + "/" + adjusted;
+        String missingTransfer = TRANSFERS + "/" + Long.MAX_VALUE;
+        String missingAdjustment = ADJUSTMENTS + "/" + Long.MAX_VALUE;
+        var version = Map.of("version", 0);
+        var cancel = Map.of("version", 0, "reason", "Audit probe");
+        Set<String> read = Set.of("ADMIN", "WAREHOUSE_MANAGER", "STOREKEEPER", "WAREHOUSE_STAFF", "ACCOUNTANT");
+        Set<String> create = Set.of("ADMIN", "WAREHOUSE_MANAGER", "STOREKEEPER", "WAREHOUSE_STAFF");
+        Set<String> check = Set.of("ADMIN", "WAREHOUSE_MANAGER");
+        Set<String> transferComplete = Set.of("ADMIN", "WAREHOUSE_MANAGER", "STOREKEEPER");
+        record Probe(java.util.function.Supplier<MockHttpServletRequestBuilder> request, Object body,
+                     Set<String> admitted, int expected) {}
+        var probes = List.of(
+                new Probe(() -> get(TRANSFERS), null, read, 200),
+                new Probe(() -> get(transferPath), null, read, 200),
+                new Probe(() -> post(TRANSFERS), Map.of("sourceWarehouseId", warehouse, "destinationWarehouseId", otherWarehouse,
+                        "lines", List.of(transferLine(Long.MAX_VALUE, target, unit))), create, 422),
+                new Probe(() -> patch(missingTransfer), version, create, 404),
+                new Probe(() -> post(missingTransfer + "/submit"), version, create, 404),
+                new Probe(() -> post(missingTransfer + "/approve"), version, check, 404),
+                new Probe(() -> post(missingTransfer + "/cancel"), cancel, create, 404),
+                new Probe(() -> transferPostRequest(transferred, transferKey), Map.of("version", 2), transferComplete, 200),
+                new Probe(() -> get(transferPath + "/reconciliation"), null, read, 200),
+                new Probe(() -> get(ADJUSTMENTS), null, read, 200),
+                new Probe(() -> get(adjustmentPath), null, read, 200),
+                new Probe(() -> post(ADJUSTMENTS), adjustmentDraft(adjustmentLine(Long.MAX_VALUE, unit, "DECREASE")), create, 422),
+                new Probe(() -> patch(missingAdjustment), version, create, 404),
+                new Probe(() -> post(missingAdjustment + "/submit"), version, create, 404),
+                new Probe(() -> post(missingAdjustment + "/approve"), version, check, 404),
+                new Probe(() -> post(missingAdjustment + "/cancel"), cancel, create, 404),
+                new Probe(() -> adjustmentPostRequest(adjusted, adjustmentKey), Map.of("version", 2), check, 200),
+                new Probe(() -> get(adjustmentPath + "/reconciliation"), null, read, 200));
+        var before = task9ReconciliationFingerprints();
+        var economicBefore = inventory();
+        for (var probe : probes) {
+            call(probe.request().get(), null, probe.body(), 401);
+        }
+        long assigner = account("ADMIN");
+        for (String role : List.of("ADMIN", "WAREHOUSE_MANAGER", "STOREKEEPER", "WAREHOUSE_STAFF", "ACCOUNTANT", "VIEWER")) {
+            long user = account(role);
+            for (long scoped : List.of(warehouse, otherWarehouse)) {
+                jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                        user, scoped, assigner);
+            }
+            String token = login(user);
+            for (var probe : probes) {
+                call(probe.request().get(), token, probe.body(), probe.admitted().contains(role) ? probe.expected() : 403);
+            }
+            long movement = transferReceipt.at("/lines/0/movements/0/movementId").asLong();
+            var inventoryMovement = call(get("/api/v1/inventory/movements/" + movement), token, null, 200);
+            assertThat(inventoryMovement.path("sourceId").asLong()).isEqualTo(read.contains(role) ? transferred : 0);
+            assertThat(inventoryMovement.has("unitCost")).isFalse();
+            long adjustmentMovement = adjustmentReceipt.at("/lines/0/movements/0/movementId").asLong();
+            var inventoryAdjustment = call(get("/api/v1/inventory/movements/" + adjustmentMovement), token, null, 200);
+            assertThat(inventoryAdjustment.path("sourceId").asLong()).isEqualTo(read.contains(role) ? adjusted : 0);
+            assertThat(inventoryAdjustment.has("unitCost")).isFalse();
+            if (read.contains(role)) {
+                boolean financial = role.equals("ADMIN") || role.equals("ACCOUNTANT");
+                assertThat(call(get(adjustmentPath), token, null, 200).at("/lines/0").has("financial")).isEqualTo(financial);
+                assertThat(call(get(adjustmentPath + "/reconciliation"), token, null, 200)
+                        .at("/lines/0/legs/0").has("financial")).isEqualTo(financial);
+            }
+            if (check.contains(role)) {
+                assertThat(postAdjustment(adjusted, adjustmentKey, token, 2, 200)).isEqualTo(adjustmentReceipt);
+                String mismatch = adjustmentConflictBody(adjusted, adjustmentKey, token, 3);
+                String fresh = adjustmentConflictBody(adjusted, UUID.randomUUID(), token, 2);
+                assertThat(json.readTree(mismatch).path("message")).isEqualTo(json.readTree(fresh).path("message"));
+            }
+            if (role.equals("WAREHOUSE_MANAGER")) {
+                long roleId = id("select id from roles where code='WAREHOUSE_MANAGER'");
+                long grantId = id("select id from permissions where code='STOCK_TRANSFER_READ'");
+                jdbc.update("delete from role_permissions where role_id=? and permission_id=?", roleId, grantId);
+                try {
+                    call(get(transferPath), token, null, 403);
+                    call(get(transferPath + "/reconciliation"), token, null, 403);
+                    assertThat(call(get("/api/v1/inventory/movements/" + movement), token, null, 200)
+                            .path("sourceId").asLong()).isZero();
+                } finally {
+                    jdbc.update("insert into role_permissions(role_id,permission_id) values (?,?)", roleId, grantId);
+                }
+                jdbc.update("delete from user_warehouse_access where user_id=? and warehouse_id=?", user, otherWarehouse);
+                call(get(transferPath), token, null, 404);
+                call(get(transferPath + "/reconciliation"), token, null, 404);
+                postTransfer(transferred, transferKey, token, 2, 404);
+                postTransfer(transferred, UUID.randomUUID(), token, 2, 404);
+            }
+        }
+        assertThat(task9ReconciliationFingerprints()).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(economicBefore);
+    }
+
+    private String adjustmentConflictBody(long id, UUID operation, String token, int version) throws Exception {
+        return mvc.perform(adjustmentPostRequest(id, operation).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("version", version))))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void task9SecurityRechecksRevokedSessionsAfterDocumentAdmissionWait() throws Exception {
+        long source = location();
+        long target = location();
+        long transfer = call(post(TRANSFERS), admin, Map.of("sourceWarehouseId", warehouse,
+                "destinationWarehouseId", warehouse, "lines", List.of(transferLine(source, target, unit))), 201)
+                .at("/document/id").asLong();
+        long adjustment = call(post(ADJUSTMENTS), admin, adjustmentDraft(adjustmentLine(source, unit, "DECREASE")), 201)
+                .at("/document/id").asLong();
+        var before = task9ReconciliationFingerprints();
+        var economicBefore = inventory();
+        for (var fixture : Map.of("stock_transfers", transfer, "stock_adjustments", adjustment).entrySet()) {
+            String table = fixture.getKey();
+            long document = fixture.getValue();
+            String route = (table.equals("stock_transfers") ? TRANSFERS : ADJUSTMENTS) + "/" + document;
+            long actor = account("WAREHOUSE_MANAGER");
+            jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                    actor, warehouse, actor);
+            String token = login(actor);
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var start = new CountDownLatch(1);
+                var waiting = pool.submit(() -> transferRaceStatus(start, post(route + "/submit"), token, Map.of("version", 0)));
+                transactions.executeWithoutResult(tx -> {
+                    jdbc.queryForObject("select id from " + table + " where id=? for update", Long.class, document);
+                    start.countDown();
+                    awaitTransferLock("%FROM " + table + "%FOR UPDATE%", 1);
+                    jdbc.update("update refresh_tokens set revoked_at=now() where user_id=? and revoked_at is null", actor);
+                });
+                assertThat(waiting.get(10, TimeUnit.SECONDS)).isEqualTo(403);
+            }
+            call(get(route), token, null, 401);
+        }
+        assertThat(task9ReconciliationFingerprints()).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(economicBefore);
+    }
+
+    @Test
+    void task9SecurityRejectsAmbiguousAndCoercedMutationInputs() throws Exception {
+        long start = location();
+        long end = location();
+        String transferBody = json.writeValueAsString(Map.of("sourceWarehouseId", warehouse,
+                "destinationWarehouseId", warehouse, "lines", List.of(transferLine(start, end, unit))));
+        var line = adjustmentPostingLine(start, 2, "17.500001");
+        String adjustmentBody = json.writeValueAsString(adjustmentDraft(line));
+        var before = task9ReconciliationFingerprints();
+        var economicBefore = inventory();
+        for (String malformed : List.of(
+                transferBody.replace("\"enteredQuantity\":1", "\"enteredQuantity\":\"1\""),
+                transferBody.replace("\"enteredQuantity\":1", "\"enteredQuantity\":1,\"enteredQuantity\":2"),
+                transferBody.replace("\"enteredQuantity\":1", "\"enteredQuantity\":0.0000001"),
+                transferBody.replace("\"enteredQuantity\":1", "\"enteredQuantity\":-1"),
+                transferBody.replace("\"sourceWarehouseId\":" + warehouse, "\"sourceWarehouseId\":1.5"))) {
+            rejectTask9Request(post(TRANSFERS), malformed);
+        }
+        for (String malformed : List.of(
+                adjustmentBody.replace("\"enteredQuantity\":2", "\"enteredQuantity\":\"2\""),
+                adjustmentBody.replace("\"direction\":\"INCREASE\"", "\"direction\":0"),
+                adjustmentBody.replace("\"direction\":\"INCREASE\"", "\"direction\":\"0\""),
+                adjustmentBody.replace("\"positiveUnitCost\":17.500001", "\"positiveUnitCost\":\"17.500001\""),
+                adjustmentBody.replace("\"positiveUnitCost\":17.500001", "\"positiveUnitCost\":17.5000001"),
+                adjustmentBody.replace("\"positiveUnitCost\":17.500001", "\"positiveUnitCost\":null"))) {
+            rejectTask9Request(post(ADJUSTMENTS), malformed);
+        }
+        for (String family : List.of(TRANSFERS, ADJUSTMENTS)) {
+            rejectTask9Request(patch(family + "/1"), "{\"version\":0,\"version\":1}");
+            rejectTask9Request(patch(family + "/1"), "{\"version\":9223372036854775808}");
+            rejectTask9Request(post(family + "/1/post").header("Idempotency-Key", "00000000-0000-0000-0000-000000000000"),
+                    "{\"version\":0}");
+            String key = UUID.randomUUID().toString();
+            rejectTask9Request(post(family + "/1/post").header("Idempotency-Key", key, key), "{\"version\":0}");
+            rejectTask9Request(post(family + "/1/post").header("Idempotency-Key", key), "{\"version\":0.0}");
+        }
+        assertThat(task9ReconciliationFingerprints()).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(economicBefore);
+    }
+
+    private void rejectTask9Request(MockHttpServletRequestBuilder request, String body) throws Exception {
+        mvc.perform(request.header("Authorization", "Bearer " + admin).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.data").isEmpty());
+    }
+
+    @Test
+    void task9SecurityMasksHistoricalAdjustmentReferencesOutsideDocumentScope() throws Exception {
+        long otherWarehouse = transferWarehouse();
+        long local = location();
+        long actor = account("WAREHOUSE_STAFF");
+        long document = id("insert into stock_adjustments(code,warehouse_id,reason) values (?,?,'Historical count') returning id",
+                code(), otherWarehouse);
+        String key = "historical-adjustment-" + document;
+        long movement = id("""
+                insert into stock_movements(warehouse_id,location_id,product_id,movement_type,quantity,unit_cost,
+                    ref_type,ref_id,ref_line_id,posting_key,created_by)
+                values (?,?,?,'ADJUSTMENT',1,0,'STOCK_ADJUSTMENT',?,1,?,?) returning id
+                """, warehouse, local, product, document, key, actor);
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)", actor, warehouse, actor);
+        String token = login(actor);
+        String path = "/api/v1/inventory/movements";
+        var localMovement = call(get(path + "/" + movement), token, null, 200);
+        assertThat(localMovement.path("quantity").asInt()).isEqualTo(1);
+        assertThat(localMovement.path("sourceId").asLong()).isZero();
+        assertThat(localMovement.path("postingKey").asText("")).isEmpty();
+        assertThat(call(get(path).param("sourceType", "STOCK_ADJUSTMENT").param("sourceId", Long.toString(document)),
+                token, null, 200).path("totalElements").asLong()).isZero();
+        assertThat(call(get(path).param("postingKey", key), token, null, 200).path("totalElements").asLong()).isZero();
+        call(get(ADJUSTMENTS + "/" + document + "/reconciliation"), token, null, 404);
+    }
+
+    @Test
+    void phase98FirstAdjustmentAndReceiptShareInitialPoolAndBalance() throws Exception {
+        long coordinate = location();
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(coordinate, 3, "0.333333")));
+        long receipt = prepareReceipt(List.of(line(unit, 2, 11)), List.of(coordinate), List.of(2));
+        UUID adjustmentKey = UUID.randomUUID();
+        UUID receiptKey = UUID.randomUUID();
+        assertThat(id("select count(*) from inventory_valuations where warehouse_id=? and product_id=?", warehouse, product))
+                .isZero();
+        whileProductWaits(() -> {
+            var posted = postAdjustment(adjustment, adjustmentKey, admin, 2, 200);
+            assertTransferPool(warehouse, "3", "0.999999");
+            return posted;
+        }, () -> postReceipt(receipt, receiptKey));
+        assertTransferPool(warehouse, "5", "22.999999");
+        assertThat(id("select count(*) from stock_balances where warehouse_id=? and product_id=? and location_id=?",
+                warehouse, product, coordinate)).isEqualTo(1);
+        assertThat(id("select count(*) from inventory_valuations where warehouse_id=? and product_id=?", warehouse, product))
+                .isEqualTo(1);
+        System.out.println("PHASE98 first adjustment and receipt: observed product wait, one pool and balance, quantity 5");
+    }
+
+    @Test
+    void phase98OppositeDirectionTransfersUseCanonicalProductOrderForOppositeLines() throws Exception {
+        long firstProduct = product;
+        long firstOpening = valuedBalance();
+        long firstSource = balanceLocation(firstOpening);
+        long otherWarehouse = transferWarehouse();
+        long firstTarget = transferLocation(otherWarehouse);
+        seedTransferOpening(otherWarehouse, firstTarget, "30", "1000000.000000000003");
+        product = id("insert into products(sku,name,base_unit_id) values (?, 'Second audit product', ?) returning id", code(), unit);
+        long secondSource = balanceLocation(valuedBalance());
+        long secondTarget = transferLocation(otherWarehouse);
+        seedTransferOpening(otherWarehouse, secondTarget, "40", "2000000.000000000007");
+        var outboundLines = List.of(task98TransferLine(firstSource, firstTarget, firstProduct, 13),
+                task98TransferLine(secondSource, secondTarget, product, 17));
+        var inboundLines = List.of(task98TransferLine(secondTarget, secondSource, product, 4),
+                task98TransferLine(firstTarget, firstSource, firstProduct, 3));
+        long outbound = confirmedTransfer(warehouse, otherWarehouse, outboundLines);
+        long inbound = confirmedTransfer(otherWarehouse, warehouse, inboundLines);
+        UUID outboundKey = UUID.randomUUID();
+        UUID inboundKey = UUID.randomUUID();
+        whileProductWaits(() -> postTransfer(outbound, outboundKey, admin, 2, 200),
+                () -> postTransfer(inbound, inboundKey, admin, 2, 200));
+        assertTask98CombinedPool(firstProduct, "130", "6000000.000000000003");
+        assertTask98CombinedPool(product, "140", "7000000.000000000007");
+        assertThat(id("""
+                select count(*) from stock_movements where ref_type='STOCK_TRANSFER' and ref_id in (?,?)
+                """, outbound, inbound)).isEqualTo(8);
+        System.out.println("PHASE98 reverse multiline transfers: observed product wait, eight movements, exact pool totals");
+    }
+
+    @Test
+    void phase98ReservationAndIssueSerializeAgainstAdjustmentDeductions() throws Exception {
+        long balance = valuedBalance();
+        long coordinate = balanceLocation(balance);
+        long order = confirmedOrder(20);
+        long line = firstLine(order);
+        long blocked = confirmedAdjustment(List.of(adjustmentPostingLine(coordinate, 85, null)));
+        UUID key = UUID.randomUUID();
+        whileProductWaits(() -> allocate(order, line, balance, 20, key, 200),
+                () -> postAdjustment(blocked, UUID.randomUUID(), admin, 2, 422));
+        assertBalance(balance, "20");
+        assertThat(id("select count(*) from stock_adjustment_posting_operations where adjustment_id=?", blocked)).isZero();
+        long reservation = allocate(order, line, balance, 20, key, 200).at("/reservation/id").asLong();
+        long owner = account("ADMIN");
+        String preparer = login(owner);
+        long issue = approvedIssue(order, owner, preparer, List.of(reservation), List.of(20));
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(coordinate, 75, null)));
+        whileProductWaits(() -> issuePost(issue, UUID.randomUUID(), preparer, 2, 200),
+                () -> postAdjustment(adjustment, UUID.randomUUID(), admin, 2, 200));
+        assertIssueValue(balance, "5", "0", "250000");
+        System.out.println("PHASE98 reservations and issue versus adjustment: observed product waits, rejection then quantity 5");
+    }
+
+    @Test
+    void phase98DisjointDocumentsContendOnEachTask9ReplayNamespace() throws Exception {
+        long firstWarehouse = warehouse;
+        long firstSource = balanceLocation(valuedBalance());
+        long firstDestination = transferWarehouse();
+        long firstTransfer = confirmedTransfer(firstWarehouse, firstDestination,
+                List.of(postingLine(firstSource, transferLocation(firstDestination), 10)));
+        long firstAdjustment = confirmedAdjustment(List.of(adjustmentPostingLine(firstSource, 3, "15000")));
+
+        warehouse = transferWarehouse();
+        product = id("insert into products(sku,name,base_unit_id) values (?, 'Other UUID product', ?) returning id", code(), unit);
+        long balance = valuedBalance();
+        long secondSource = balanceLocation(balance);
+        long secondDestination = transferWarehouse();
+        long secondTransfer = confirmedTransfer(warehouse, secondDestination,
+                List.of(postingLine(secondSource, transferLocation(secondDestination), 10)));
+        long secondAdjustment = confirmedAdjustment(List.of(adjustmentPostingLine(secondSource, 4, "20000")));
+
+        UUID key = UUID.randomUUID();
+        whileLockWaits(() -> postTransfer(firstTransfer, key, admin, 2, 200),
+                () -> postTransfer(secondTransfer, key, admin, 2, 409), "%insert into stock_transfer_posting_operations%");
+        whileLockWaits(() -> postAdjustment(firstAdjustment, key, admin, 2, 200),
+                () -> postAdjustment(secondAdjustment, key, admin, 2, 409), "%insert into stock_adjustment_posting_operations%");
+        assertBalance(balance, "0");
+        assertThat(id("select count(*) from inventory_valuations where warehouse_id=?", secondDestination)).isZero();
+        assertThat(id("select version from stock_transfers where id=?", secondTransfer)).isEqualTo(2);
+        assertThat(id("select version from stock_adjustments where id=?", secondAdjustment)).isEqualTo(2);
+        assertThat(id("""
+                select count(*) from stock_movements
+                where (ref_type='STOCK_TRANSFER' and ref_id=?) or (ref_type='STOCK_ADJUSTMENT' and ref_id=?)
+                """, secondTransfer, secondAdjustment)).isZero();
+        assertThat(id("select count(*) from stock_transfer_posting_operations where operation_uuid=?", key)).isEqualTo(1);
+        assertThat(id("select count(*) from stock_adjustment_posting_operations where operation_uuid=?", key)).isEqualTo(1);
+        System.out.println("PHASE98 observed V38 and V40 unique-insert waits, one winner per namespace and rolled-back losers");
+    }
+
+    @Test
+    void phase98ReceiptRechecksSessionGrantAndScopeAfterWarehouseWait() throws Exception {
+        long coordinate = location();
+        long receipt = prepareReceipt(List.of(line(unit, 2, 100)), List.of(coordinate), List.of(2));
+        var before = inventory();
+        var documents = List.of("purchase_orders", "goods_receipts", "goods_receipt_posting_operations");
+        var documentBefore = fingerprints(documents);
+        long role = id("select id from roles where code='WAREHOUSE_MANAGER'");
+        long grantId = id("select id from permissions where code='GOODS_RECEIPT_COMPLETE'");
+        for (String revocation : List.of("session", "grant", "scope")) {
+            long operator = account("WAREHOUSE_MANAGER");
+            jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                    operator, warehouse, operator);
+            String token = login(operator);
+            var request = post("/api/v1/goods-receipts/{id}/post", receipt)
+                    .header("Idempotency-Key", UUID.randomUUID().toString());
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                var start = new CountDownLatch(1);
+                var future = executor.submit(() -> transferRaceStatus(start, request, token, Map.of("version", 2)));
+                transactions.executeWithoutResult(tx -> {
+                    jdbc.queryForObject("select id from warehouses where id=? for update", Long.class, warehouse);
+                    start.countDown();
+                    awaitTransferLock("%from warehouses%for update%", 1);
+                    switch (revocation) {
+                        case "session" -> jdbc.update("update refresh_tokens set revoked_at=now() where user_id=? and revoked_at is null",
+                                operator);
+                        case "grant" -> jdbc.update("delete from role_permissions where role_id=? and permission_id=?", role, grantId);
+                        case "scope" -> jdbc.update("delete from user_warehouse_access where user_id=? and warehouse_id=?", operator, warehouse);
+                        default -> throw new IllegalStateException(revocation);
+                    }
+                });
+                assertThat(future.get(10, TimeUnit.SECONDS)).isEqualTo(403);
+            } finally {
+                if (revocation.equals("grant")) {
+                    jdbc.update("insert into role_permissions(role_id,permission_id) values (?,?) on conflict do nothing", role, grantId);
+                }
+            }
+            assertThat(inventory()).isEqualTo(before);
+            assertThat(fingerprints(documents)).isEqualTo(documentBefore);
+        }
+        System.out.println("PHASE98 receipt warehouse wait: session, COMPLETE and scope revocations each denied with zero effects");
+    }
+
+    @Test
+    void phase98Task9PostingRollsBackAtEveryEconomicAndDocumentBoundary() throws Exception {
+        long coordinate = balanceLocation(valuedBalance());
+        long toWarehouse = transferWarehouse();
+        long toLocation = transferLocation(toWarehouse);
+        seedTransferOpening(toWarehouse, toLocation, "20", "3000000");
+        long transfer = confirmedTransfer(warehouse, toWarehouse, List.of(postingLine(coordinate, toLocation, 3)));
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(coordinate, 2, "15000")));
+        jdbc.execute("""
+                create function phase98_reject_effect() returns trigger language plpgsql as $$
+                begin
+                    raise exception 'phase98 injected boundary failure';
+                end;
+                $$;
+                """);
+        record Boundary(String table, String event) {}
+        try {
+            for (boolean isTransfer : List.of(true, false)) {
+                String header = isTransfer ? "stock_transfers" : "stock_adjustments";
+                String operation = isTransfer ? "stock_transfer_posting_operations" : "stock_adjustment_posting_operations";
+                UUID key = UUID.randomUUID();
+                var before = task9ReconciliationFingerprints();
+                var inventoryBefore = inventory();
+                for (var boundary : List.of(new Boundary("stock_movements", "insert"),
+                        new Boundary("inventory_valuations", "update"), new Boundary("stock_posting_evidence", "insert"),
+                        new Boundary(header, "update"), new Boundary("audit_logs", "insert"), new Boundary(operation, "insert"))) {
+                    jdbc.execute("create trigger phase98_reject_effect before " + boundary.event() + " on " + boundary.table()
+                            + " for each row execute function phase98_reject_effect()");
+                    try {
+                        assertThatThrownBy(() -> {
+                            if (isTransfer) {
+                                postTransfer(transfer, key, admin, 2, 200);
+                            } else {
+                                postAdjustment(adjustment, key, admin, 2, 200);
+                            }
+                        }).hasStackTraceContaining("phase98 injected boundary failure");
+                    } finally {
+                        jdbc.execute("drop trigger phase98_reject_effect on " + boundary.table());
+                    }
+                    assertThat(task9ReconciliationFingerprints()).isEqualTo(before);
+                    assertThat(inventory()).isEqualTo(inventoryBefore);
+                }
+                if (isTransfer) {
+                    postTransfer(transfer, key, admin, 2, 200);
+                } else {
+                    postAdjustment(adjustment, key, admin, 2, 200);
+                }
+            }
+        } finally {
+            jdbc.execute("drop function phase98_reject_effect()");
+        }
+        System.out.println("PHASE98 V38/V40: 12 injected failures preserved fingerprints and left both UUIDs reusable");
+    }
+
+    @Test
+    void phase98TransferAndAdjustmentWaitOnI6701BeforeProduct() throws Exception {
+        long source = balanceLocation(valuedBalance());
+        long destination = transferWarehouse();
+        long transfer = confirmedTransfer(warehouse, destination,
+                List.of(postingLine(source, transferLocation(destination), 10)));
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(source, 3, "50000")));
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var start = new CountDownLatch(1);
+            var first = executor.submit(() -> transferRaceStatus(start,
+                    transferPostRequest(transfer, UUID.randomUUID()), admin, Map.of("version", 2)));
+            var second = executor.submit(() -> transferRaceStatus(start,
+                    adjustmentPostRequest(adjustment, UUID.randomUUID()), admin, Map.of("version", 2)));
+            transactions.executeWithoutResult(tx -> {
+                jdbc.execute("select pg_advisory_xact_lock(941401, 2)");
+                start.countDown();
+                awaitTransferLock("%pg_advisory_xact_lock_shared(941401, 2)%", 2);
+                assertThat(id("select id from products where id=? for update nowait", product)).isEqualTo(product);
+            });
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+        }
+        assertTransferPool(warehouse, "93", "4650000");
+        assertTransferPool(destination, "10", "500000");
+        System.out.println("PHASE98 both Task 9 posters observed waiting on I67-01 before product acquisition");
+    }
+
+    @Test
+    void phase98WarehouseDeactivationRechecksTask9DocumentDependencyAfterWait() throws Exception {
+        long destination = transferWarehouse();
+        var before = inventory();
+        whileLockWaits(() -> call(post(TRANSFERS), admin,
+                        Map.of("sourceWarehouseId", warehouse, "destinationWarehouseId", destination), 201),
+                () -> call(patch("/api/v1/warehouses/{id}/status", destination), admin,
+                        Map.of("version", 0, "status", "INACTIVE"), 409), "%from warehouses%for update%");
+        assertThat(jdbc.queryForObject("select status from warehouses where id=?", String.class, destination)).isEqualTo("ACTIVE");
+        assertThat(id("select count(*) from stock_transfers where destination_warehouse_id=? and status='DRAFT'", destination))
+                .isEqualTo(1);
+        assertThat(inventory()).isEqualTo(before);
+        System.out.println("PHASE98 warehouse deactivation waited for bilateral draft admission and rejected the open dependency");
+    }
+
+    @Test
+    void phase98SalesAllocationRechecksReserveGrantAfterSourceWait() throws Exception {
+        long order = confirmedOrder(20);
+        long line = firstLine(order);
+        long balance = valuedBalance();
+        long operator = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                operator, warehouse, operator);
+        String token = login(operator);
+        long role = id("select id from roles where code='WAREHOUSE_MANAGER'");
+        long grant = id("select id from permissions where code='INVENTORY_RESERVE'");
+        UUID key = UUID.randomUUID();
+        var before = inventory();
+        var request = post(PATH + "/{id}/reservations", order).header("Idempotency-Key", key.toString());
+        var body = Map.of("salesOrderLineId", line, "balanceId", balance, "baseQuantity", 20);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var start = new CountDownLatch(1);
+            var future = executor.submit(() -> transferRaceStatus(start, request, token, body));
+            transactions.executeWithoutResult(tx -> {
+                jdbc.queryForObject("select id from sales_orders where id=? for update", Long.class, order);
+                start.countDown();
+                awaitTransferLock("%from sales_orders%for update%", 1);
+                jdbc.update("delete from role_permissions where role_id=? and permission_id=?", role, grant);
+            });
+            assertThat(future.get(10, TimeUnit.SECONDS)).isEqualTo(403);
+        } finally {
+            jdbc.update("insert into role_permissions(role_id,permission_id) values (?,?) on conflict do nothing", role, grant);
+        }
+        assertThat(inventory()).isEqualTo(before);
+        allocate(order, line, balance, 20, key, 200);
+        assertBalance(balance, "20");
+        System.out.println("PHASE98 allocation source wait: revoked reserve grant denied with zero effects and UUID remained reusable");
+    }
+
+    @Test
+    void phase98LateReplayWaitRechecksTheSessionBeforeCommit() throws Exception {
+        for (String table : List.of("stock_transfer_posting_operations", "stock_adjustment_posting_operations",
+                "goods_issue_posting_operations")) {
+            long first = task98ConfirmedPosting(table);
+            warehouse = transferWarehouse();
+            product = id("insert into products(sku,name,base_unit_id) values (?, 'Late replay product', ?) returning id", code(), unit);
+            long second = task98ConfirmedPosting(table);
+            long operator = account("ADMIN");
+            String token = login(operator);
+            UUID key = UUID.randomUUID();
+            var before = inventory();
+            var documents = List.of("stock_transfers", "stock_adjustments", "sales_orders", "goods_issues",
+                    "goods_issue_items", "audit_logs", table);
+            var documentBefore = fingerprints(documents);
+            whileLockWaits(() -> task98Post(table, first, key, admin, 200),
+                    () -> task98Post(table, second, key, token, 403), "%insert into " + table + "%", true,
+                    () -> java.util.concurrent.CompletableFuture.runAsync(() ->
+                            jdbc.update("update refresh_tokens set revoked_at=now() where user_id=? and revoked_at is null", operator))
+                            .orTimeout(5, TimeUnit.SECONDS).join());
+            assertThat(inventory()).isEqualTo(before);
+            assertThat(fingerprints(documents)).isEqualTo(documentBefore);
+            task98Post(table, second, key, admin, 200);
+            warehouse = transferWarehouse();
+            product = id("insert into products(sku,name,base_unit_id) values (?, 'Other posting product', ?) returning id", code(), unit);
+        }
+        System.out.println("PHASE98 V35/V38/V40 late UUID waits: revoked contenders rolled back after winner rollback and keys remained reusable");
+    }
+
+    private long task98ConfirmedPosting(String table) throws Exception {
+        long balance = valuedBalance();
+        long coordinate = balanceLocation(balance);
+        return switch (table) {
+            case "stock_transfer_posting_operations" -> {
+                long destination = transferWarehouse();
+                yield confirmedTransfer(warehouse, destination, List.of(postingLine(coordinate, transferLocation(destination), 5)));
+            }
+            case "stock_adjustment_posting_operations" ->
+                confirmedAdjustment(List.of(adjustmentPostingLine(coordinate, 5, "15000")));
+            case "goods_issue_posting_operations" -> {
+                long order = confirmedOrder(20);
+                long reserved = allocate(order, firstLine(order), balance, 20, UUID.randomUUID(), 200).at("/reservation/id").asLong();
+                long actor = account("ADMIN");
+                yield approvedIssue(order, actor, login(actor), List.of(reserved), List.of(20));
+            }
+            default -> throw new IllegalArgumentException(table);
+        };
+    }
+
+    private JsonNode task98Post(String table, long id, UUID key, String token, int status) throws Exception {
+        return switch (table) {
+            case "stock_transfer_posting_operations" -> postTransfer(id, key, token, 2, status);
+            case "stock_adjustment_posting_operations" -> postAdjustment(id, key, token, 2, status);
+            case "goods_issue_posting_operations" -> issuePost(id, key, token, 2, status);
+            default -> throw new IllegalArgumentException(table);
+        };
+    }
+
+    private Map<String, Object> task98TransferLine(long source, long destination, long productId, int quantity) {
+        var line = new java.util.HashMap<>(postingLine(source, destination, quantity));
+        line.put("productId", productId);
+        return line;
+    }
+
+    private void assertTask98CombinedPool(long productId, String quantity, String value) {
+        var pool = jdbc.queryForMap("""
+                select sum(physical_quantity) as quantity,sum(inventory_value) as value
+                from inventory_valuations where product_id=?
+                """, productId);
+        assertThat((BigDecimal) pool.get("quantity")).isEqualByComparingTo(quantity);
+        assertThat((BigDecimal) pool.get("value")).isEqualByComparingTo(value);
+    }
+
+    @Test
+    void phase99IntegratedTransferAndAdjustmentJourneysPreserveEconomicAndSecurityEvidence() throws Exception {
+        long source = location();
+        long local = location();
+        long destinationWarehouse = transferWarehouse();
+        long destination = transferLocation(destinationWarehouse);
+        postPurchaseReceipt(source, 100, 50000);
+        long balance = id("select id from stock_balances where warehouse_id=? and location_id=? and product_id=?",
+                warehouse, source, product);
+        long order = confirmedOrder(20);
+        allocate(order, firstLine(order), balance, 20, UUID.randomUUID(), 200);
+        String checker = login(account("ADMIN"));
+
+        long same = phase99Approve(TRANSFERS, Map.of("sourceWarehouseId", warehouse, "destinationWarehouseId", warehouse,
+                "lines", List.of(postingLine(source, local, 10))), checker);
+        long cross = phase99Approve(TRANSFERS, Map.of("sourceWarehouseId", warehouse, "destinationWarehouseId", destinationWarehouse,
+                "lines", List.of(postingLine(source, destination, 30))), checker);
+        UUID sameKey = UUID.randomUUID();
+        UUID crossKey = UUID.randomUUID();
+        var sameReceipt = postTransfer(same, sameKey, admin, 3, 200);
+        assertTransferPool(warehouse, "100", "5000000");
+        var crossReceipt = postTransfer(cross, crossKey, admin, 3, 200);
+        assertTask98CombinedPool(product, "100", "5000000");
+
+        long blocked = confirmedAdjustment(List.of(adjustmentPostingLine(source, 41, null)));
+        var beforeRejection = inventory();
+        postAdjustment(blocked, UUID.randomUUID(), admin, 2, 422);
+        assertThat(inventory()).isEqualTo(beforeRejection);
+
+        long adjustment = phase99Approve(ADJUSTMENTS, Map.of("warehouseId", warehouse, "reason", "Integrated cycle count",
+                "lines", List.of(adjustmentPostingLine(source, 20, "75000"), adjustmentPostingLine(source, 30, null))), checker);
+        UUID adjustmentKey = UUID.randomUUID();
+        var adjustedReceipt = postAdjustment(adjustment, adjustmentKey, admin, 3, 200);
+        assertIssueValue(balance, "50", "20", "3333333.333333333333");
+        assertTransferPool(destinationWarehouse, "30", "1500000");
+        assertTask98CombinedPool(product, "90", "4833333.333333333333");
+
+        long scopedUser = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                scopedUser, warehouse, scopedUser);
+        String scoped = login(scopedUser);
+        long legacy = id("insert into stock_adjustments(code,warehouse_id,reason) values (?,?,'Legacy counted stock') returning id",
+                code(), warehouse);
+        jdbc.update("""
+                insert into stock_adjustment_items(stock_adjustment_id,warehouse_id,location_id,product_id,
+                    system_quantity,counted_quantity) values (?,?,?,?,100,101)
+                """, legacy, warehouse, source, product);
+        var before = task9ReconciliationFingerprints();
+        var economicBefore = inventory();
+        assertThat(postTransfer(same, sameKey, admin, 3, 200)).isEqualTo(sameReceipt);
+        assertThat(postTransfer(cross, crossKey, admin, 3, 200)).isEqualTo(crossReceipt);
+        assertThat(postAdjustment(adjustment, adjustmentKey, scoped, 3, 200)).isEqualTo(adjustedReceipt);
+        postTransfer(cross, crossKey, scoped, 3, 404);
+        var sameView = call(get(TRANSFERS + "/" + same + "/reconciliation"), admin, null, 200);
+        assertThat(sameView.path("reconciliationStatus").asText()).isEqualTo("VERIFIED");
+        for (var leg : sameView.at("/lines/0/legs")) {
+            assertThat(leg.at("/financial/valueDelta").decimalValue()).isZero();
+        }
+        var crossView = call(get(TRANSFERS + "/" + cross + "/reconciliation"), admin, null, 200);
+        assertThat(crossView.path("reconciliationStatus").asText()).isEqualTo("VERIFIED");
+        assertThat(crossView.at("/lines/0/legs/0/financial/valueDelta").decimalValue()
+                .add(crossView.at("/lines/0/legs/1/financial/valueDelta").decimalValue())).isZero();
+        var adjustedView = call(get(ADJUSTMENTS + "/" + adjustment + "/reconciliation"), scoped, null, 200);
+        assertThat(adjustedView.path("reconciliationStatus").asText()).isEqualTo("VERIFIED");
+        assertThat(adjustedView.at("/lines/0/legs/0").has("financial")).isFalse();
+        assertThat(adjustedView.at("/lines/1/legs/0/verifiedSignedQuantity").asInt()).isEqualTo(-30);
+        call(get(ADJUSTMENTS + "/" + legacy), scoped, null, 404);
+        var historical = call(get(ADJUSTMENTS + "/" + legacy + "/reconciliation"), scoped, null, 200);
+        assertThat(historical.path("reconciliationStatus").asText()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(historical.at("/lines/0/legs/0/verifiedSignedQuantity").isNull()).isTrue();
+        call(patch("/api/v1/warehouses/{id}/status", destinationWarehouse), admin,
+                Map.of("version", 0, "status", "INACTIVE"), 409);
+        assertThat(task9ReconciliationFingerprints()).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(economicBefore);
+        System.out.println("PHASE99 integrated journey: 90 units, 20 reserved, value 4833333.333333333333, all reconciliation and replay assertions passed");
+    }
+
+    @Test
+    void phase99MeasuresRepresentativePostingReconciliationAndContention() throws Exception {
+        long balance = valuedBalance();
+        long source = balanceLocation(balance);
+        long target = location();
+        var transferTimes = new ArrayList<Long>();
+        var adjustmentTimes = new ArrayList<Long>();
+        for (int sample = 0; sample < 25; sample++) {
+            long transfer = confirmedTransfer(warehouse, warehouse, List.of(postingLine(source, target, 1)));
+            long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(source, 1, "50000")));
+            UUID transferKey = UUID.randomUUID();
+            UUID adjustmentKey = UUID.randomUUID();
+            phase99Time(transferTimes, sample >= 5, () -> postTransfer(transfer, transferKey, admin, 2, 200));
+            phase99Time(adjustmentTimes, sample >= 5, () -> postAdjustment(adjustment, adjustmentKey, admin, 2, 200));
+        }
+        phase99Report("single-line-transfer-post", 5, transferTimes);
+        phase99Report("single-line-adjustment-post", 5, adjustmentTimes);
+
+        var lines = java.util.stream.IntStream.range(0, 20).mapToObj(i -> postingLine(source, target, 1)).toList();
+        long deepTransfer = confirmedTransfer(warehouse, warehouse, lines);
+        postTransfer(deepTransfer, UUID.randomUUID(), admin, 2, 200);
+        String route = TRANSFERS + "/" + deepTransfer + "/reconciliation";
+        var first = call(get(route), admin, null, 200);
+        long cursor = first.path("nextAfterId").asLong();
+        assertThat(first.path("lines").size()).isEqualTo(20);
+        assertThat(first.path("movements").size()).isEqualTo(20);
+        var beforeRead = task9ReconciliationFingerprints();
+        var reconciliationTimes = new ArrayList<Long>();
+        var latePageTimes = new ArrayList<Long>();
+        for (int sample = 0; sample < 25; sample++) {
+            boolean capture = sample >= 5;
+            phase99Time(reconciliationTimes, capture, () -> call(get(route), admin, null, 200));
+            var late = phase99Time(latePageTimes, capture, () ->
+                    call(get(route).param("afterMovementId", Long.toString(cursor)), admin, null, 200));
+            assertThat(late.path("lines")).isEqualTo(first.path("lines"));
+            assertThat(late.path("movements").size()).isEqualTo(20);
+            assertThat(late.path("nextAfterId").isNull()).isTrue();
+        }
+        phase99Report("reconciliation-20-lines-first-page", 5, reconciliationTimes);
+        phase99Report("reconciliation-20-lines-late-page", 5, latePageTimes);
+        assertThat(task9ReconciliationFingerprints()).isEqualTo(beforeRead);
+        phase99Plan("posting-pool-lock", """
+                select currency,physical_quantity,inventory_value from inventory_valuations
+                where warehouse_id=? and product_id=? for update
+                """, warehouse, product);
+        phase99Plan("posting-balance-lock", """
+                select id,quantity_on_hand,quantity_reserved from stock_balances
+                where warehouse_id=? and location_id=? and product_id=? and batch_id is null for update
+                """, warehouse, source, product);
+        phase99Plan("reconciliation-late-page", """
+                select id,ref_line_id,movement_type,warehouse_id,location_id,quantity,created_at
+                from stock_movements where ref_type='STOCK_TRANSFER' and ref_id=? and warehouse_id=?
+                    and id>? order by id limit 21
+                """, deepTransfer, warehouse, cursor);
+
+        var contentionTimes = new ArrayList<Long>();
+        for (int sample = 0; sample < 12; sample++) {
+            long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(source, 3, "50000")));
+            long receipt = prepareReceipt(List.of(line(unit, 2, 50000)), List.of(source), List.of(2));
+            UUID adjustmentKey = UUID.randomUUID();
+            UUID receiptKey = UUID.randomUUID();
+            phase99Time(contentionTimes, sample >= 2, () -> {
+                whileProductWaits(() -> postAdjustment(adjustment, adjustmentKey, admin, 2, 200),
+                        () -> postReceipt(receipt, receiptKey));
+                return null;
+            });
+        }
+        phase99Report("adjustment-receipt-shared-pool-pair", 2, contentionTimes);
+        assertTransferPool(warehouse, "185", "9250000");
+    }
+
+    private long phase99Approve(String family, Map<String, Object> body, String checker) throws Exception {
+        long id = call(post(family), admin, body, 201).at("/document/id").asLong();
+        String route = family + "/" + id;
+        call(patch(route), admin, Map.of("version", 0, "note", "Final acceptance"), 200);
+        assertThat(call(post(route + "/submit"), admin, Map.of("version", 1), 200)
+                .at("/document/status").asText()).isEqualTo("PENDING_APPROVAL");
+        assertThat(call(post(route + "/approve"), checker, Map.of("version", 2), 200)
+                .at("/document/status").asText()).isEqualTo("CONFIRMED");
+        return id;
+    }
+
+    private JsonNode phase99Time(List<Long> times, boolean capture, java.util.concurrent.Callable<JsonNode> action) throws Exception {
+        long start = System.nanoTime();
+        var result = action.call();
+        if (capture) {
+            times.add(System.nanoTime() - start);
+        }
+        return result;
+    }
+
+    private static void phase99Report(String scenario, int warmups, List<Long> times) {
+        times.sort(Long::compareTo);
+        int size = times.size();
+        double median = (times.get((size - 1) / 2) + times.get(size / 2)) / 2_000_000.0;
+        double p95 = times.get((int) Math.ceil(size * 0.95) - 1) / 1_000_000.0;
+        System.out.printf(java.util.Locale.ROOT, "PHASE99 PERF %s warmups=%d samples=%d median_ms=%.3f p95_ms=%.3f%n",
+                scenario, warmups, size, median, p95);
+    }
+
+    private void phase99Plan(String label, String query, Object... args) {
+        var plan = json.readTree(jdbc.queryForObject("explain (analyze,buffers,format json) " + query, String.class, args)).get(0);
+        var root = plan.path("Plan");
+        System.out.printf(java.util.Locale.ROOT, "PHASE99 PLAN %s rows=%d buffers=%d execution_ms=%.3f shape=%s%n",
+                label, root.path("Actual Rows").asInt(), root.path("Shared Hit Blocks").asInt(),
+                plan.path("Execution Time").asDouble(), phase99PlanShape(root));
+    }
+
+    private String phase99PlanShape(JsonNode node) {
+        var result = new java.util.StringJoiner(" -> ");
+        var index = node.path("Index Name");
+        result.add(node.path("Node Type").asText() + (index.isMissingNode() ? "" : "[" + index.asText() + "]"));
+        node.path("Plans").forEach(child -> result.add(phase99PlanShape(child)));
+        return result.toString();
+    }
+
+    private Map<String, Object> adjustmentDraft(Map<String, Object> line) {
+        return Map.of("warehouseId", warehouse, "reason", "Cycle count variance", "lines", List.of(line));
+    }
+
+    private Map<String, Object> adjustmentLine(long location, long enteredUnit, String direction) {
+        return new java.util.HashMap<>(Map.of("locationId", location, "productId", product,
+                "enteredUnitId", enteredUnit, "enteredQuantity", 2, "direction", direction, "evidenceReference", "COUNT-12"));
+    }
+
+    private static final String TRANSFERS = "/api/v1/stock-transfers";
+
+    @Test
+    void transferDraftUsesBothActiveScopesAndImmutableCreator() throws Exception {
+        long destination = id("insert into warehouses(code,name) values (?, 'Destination') returning id", code());
+        long staff = account("WAREHOUSE_STAFF");
+        long creator = account("ADMIN");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                staff, warehouse, creator);
+        String token = login(staff);
+        String maker = login(creator);
+        var before = inventory();
+        var request = Map.of("sourceWarehouseId", warehouse, "destinationWarehouseId", destination);
+        call(post(TRANSFERS), token, request, 403);
+        long transfer = call(post(TRANSFERS), maker, request, 201).at("/document/id").asLong();
+        String path = TRANSFERS + "/" + transfer;
+        call(get(path), token, null, 404);
+        call(patch(path), token, Map.of("version", 0), 404);
+        assertThat(call(get(TRANSFERS).param("sourceWarehouseId", Long.toString(warehouse)), token, null, 200)
+                .path("content").isEmpty()).isTrue();
+        call(get(TRANSFERS).param("destinationWarehouseId", Long.toString(destination)), token, null, 403);
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                staff, destination, creator);
+        call(get(path), token, null, 200);
+        call(patch(path), token, Map.of("version", 0, "note", "Edited"), 200);
+        call(patch(path), token, Map.of("version", 0), 409);
+        call(patch(path), token, Map.of("version", 1.5), 400);
+        call(patch(path), token, Map.of("version", 1, "sourceWarehouseId", destination), 400);
+        assertThat(id("select created_by from stock_transfers where id=?", transfer)).isEqualTo(creator);
+        assertThatThrownBy(() -> jdbc.update("update stock_transfers set created_by=? where id=?", staff, transfer))
+                .hasStackTraceContaining("Transfer identity is immutable");
+        assertThat(id("select count(*) from audit_logs where entity_type='STOCK_TRANSFER' and entity_id=?",
+                Long.toString(transfer))).isEqualTo(2);
+        jdbc.update("delete from user_warehouse_access where user_id=? and warehouse_id=?", staff, destination);
+        call(get(path), token, null, 404);
+        call(patch(path), token, Map.of("version", 1), 404);
+        assertThat(inventory()).isEqualTo(before);
+    }
+
+    @Test
+    void transferDraftPreservesHistoricalConversionsAndChecksCoordinates() throws Exception {
+        long source = location();
+        long destination = location();
+        long pack = id("insert into units(code,name) values (?, 'Pack') returning id", code());
+        long conversion = id("""
+                insert into unit_conversions(product_id,from_unit_id,to_unit_id,factor)
+                values (?,?,?,12) returning id
+                """, product, pack, unit);
+        long otherWarehouse = id("insert into warehouses(code,name) values (?, 'Other') returning id", code());
+        long wrongLocation = id("insert into locations(code,name,warehouse_id) values (?, 'Other', ?) returning id",
+                code(), otherWarehouse);
+        long trackedProduct = id("""
+                insert into products(sku,name,base_unit_id,track_batch)
+                values (?, 'Tracked', ?, true) returning id
+                """, code(), unit);
+        long batch = id("insert into batches(product_id,batch_number) values (?,?) returning id", trackedProduct, code());
+        var line = Map.of("sourceLocationId", source, "destinationLocationId", destination,
+                "productId", product, "enteredUnitId", pack, "enteredQuantity", 2);
+        var header = new java.util.HashMap<String, Object>(Map.of("sourceWarehouseId", warehouse,
+                "destinationWarehouseId", warehouse));
+        var fingerprints = inventory();
+        var invalid = new java.util.HashMap<String, Object>(line);
+        invalid.put("destinationLocationId", source);
+        header.put("lines", List.of(invalid));
+        call(post(TRANSFERS), admin, header, 422);
+        invalid.put("destinationLocationId", wrongLocation);
+        call(post(TRANSFERS), admin, header, 422);
+        invalid.put("destinationLocationId", destination + 0.5);
+        call(post(TRANSFERS), admin, header, 400);
+        invalid.put("destinationLocationId", destination);
+        invalid.put("batchId", batch);
+        call(post(TRANSFERS), admin, header, 422);
+        invalid.put("productId", trackedProduct);
+        invalid.put("enteredUnitId", unit);
+        var tracked = call(post(TRANSFERS), admin, header, 201);
+        assertThat(tracked.at("/lines/0/batchId").asLong()).isEqualTo(batch);
+        assertThat(tracked.at("/lines/0/conversion/direction").asText()).isEqualTo("IDENTITY");
+        header.put("lines", List.of(line));
+        var created = call(post(TRANSFERS), admin, header, 201);
+        long lineId = created.at("/lines/0/id").asLong();
+        String path = TRANSFERS + "/" + created.at("/document/id").asLong();
+        assertThat(created.at("/lines/0/baseQuantity").asInt()).isEqualTo(24);
+        jdbc.update("update unit_conversions set factor=13, version=version+1 where id=?", conversion);
+        var unchanged = call(patch(path), admin, Map.of("version", 0, "note", "Retain snapshot"), 200);
+        assertThat(unchanged.path("lines")).isEqualTo(created.path("lines"));
+        var replacement = new java.util.HashMap<String, Object>(line);
+        replacement.put("id", lineId);
+        var refreshed = call(patch(path), admin, Map.of("version", 1, "lines", List.of(replacement)), 200);
+        assertThat(refreshed.at("/lines/0/id").asLong()).isEqualTo(lineId);
+        assertThat(refreshed.at("/lines/0/baseQuantity").asInt()).isEqualTo(26);
+        call(patch(path), admin, Map.of("version", 2, "removeLineIds", List.of(lineId + 0.5)), 400);
+        call(patch(path), admin, Map.of("version", 2, "removeLineIds", List.of(Long.MAX_VALUE)), 404);
+        assertThat(call(patch(path), admin, Map.of("version", 2, "removeLineIds", List.of(lineId)), 200)
+                .path("lines").isEmpty()).isTrue();
+        assertThat(inventory()).isEqualTo(fingerprints);
+    }
+
+    @Test
+    void transferDraftRollsBackWithAuditAndKeepsLegacyRowsInvisible() throws Exception {
+        long legacy = id("""
+                insert into stock_transfers(code,source_warehouse_id,destination_warehouse_id)
+                values (?,?,?) returning id
+                """, code(), warehouse, warehouse);
+        call(get(TRANSFERS + "/" + legacy), admin, null, 404);
+        var tables = List.of("stock_transfers", "stock_transfer_items", "document_sequences");
+        var before = fingerprints(tables);
+        var beforeInventory = inventory();
+        jdbc.execute("""
+                create function reject_transfer_test_audit() returns trigger language plpgsql as $$
+                begin
+                    if new.entity_type = 'STOCK_TRANSFER' then
+                        raise exception 'isolated transfer audit failure';
+                    end if;
+                    return new;
+                end;
+                $$
+                """);
+        jdbc.execute("""
+                create trigger reject_transfer_test_audit before insert on audit_logs
+                for each row execute function reject_transfer_test_audit()
+                """);
+        try {
+            assertThatThrownBy(() -> call(post(TRANSFERS), admin,
+                    Map.of("sourceWarehouseId", warehouse, "destinationWarehouseId", warehouse), 201))
+                    .hasStackTraceContaining("isolated transfer audit failure");
+        } finally {
+            jdbc.execute("drop trigger reject_transfer_test_audit on audit_logs");
+            jdbc.execute("drop function reject_transfer_test_audit()");
+        }
+        assertThat(fingerprints(tables)).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(beforeInventory);
+    }
+
+    @Test
+    void transferLifecycleRequiresBothScopesAndDistinctCreatorSubmitterAndChecker() throws Exception {
+        long other = id("insert into warehouses(code,name) values (?, 'Transfer destination') returning id", code());
+        long target = id("insert into locations(code,name,warehouse_id) values (?, 'Transfer destination', ?) returning id",
+                code(), other);
+        long maker = account("ADMIN");
+        long submitter = account("ADMIN");
+        long checker = account("WAREHOUSE_MANAGER");
+        long staff = account("WAREHOUSE_STAFF");
+        for (long user : List.of(checker, staff)) {
+            jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                    user, warehouse, maker);
+        }
+        String makerToken = login(maker);
+        String submitterToken = login(submitter);
+        String checkerToken = login(checker);
+        String staffToken = login(staff);
+        var economicBefore = inventory();
+        var created = call(post(TRANSFERS), makerToken, Map.of("sourceWarehouseId", warehouse,
+                "destinationWarehouseId", other, "lines", List.of(transferLine(location(), target, unit))), 201);
+        String path = TRANSFERS + "/" + created.at("/document/id").asLong();
+        call(post(path + "/submit"), staffToken, Map.of("version", 0), 404);
+        call(post(path + "/submit"), submitterToken, Map.of("version", 0.5), 400);
+        call(post(path + "/approve"), checkerToken, Map.of("version", 0), 404);
+        var submitted = call(post(path + "/submit"), submitterToken, Map.of("version", 0), 200);
+        assertThat(submitted.at("/document/submittedBy").asLong()).isEqualTo(submitter);
+        assertThat(submitted.at("/document/submittedAt").isNull()).isFalse();
+        call(post(path + "/approve"), makerToken, Map.of("version", 1), 403);
+        call(post(path + "/approve"), submitterToken, Map.of("version", 1), 403);
+        call(post(path + "/approve"), checkerToken, Map.of("version", 1), 404);
+        for (long user : List.of(checker, staff)) {
+            jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)", user, other, maker);
+        }
+        call(post(path + "/cancel"), staffToken, Map.of("version", 1, "reason", "Rejected request"), 403);
+        var approved = call(post(path + "/approve"), checkerToken, Map.of("version", 1), 200);
+        assertThat(approved.at("/document/approvedBy").asLong()).isEqualTo(checker);
+        assertThat(approved.at("/document/status").asText()).isEqualTo("CONFIRMED");
+        call(post(path + "/cancel"), checkerToken, Map.of("version", 2, "reason", "   "), 400);
+        call(post(path + "/cancel"), checkerToken, Map.of("version", 1, "reason", "Stale"), 409);
+        var cancelled = call(post(path + "/cancel"), checkerToken, Map.of("version", 2, "reason", "  Change of plan  "), 200);
+        assertThat(cancelled.at("/document/version").asLong()).isEqualTo(3);
+        assertThat(cancelled.at("/document/cancellationReason").asText()).isEqualTo("Change of plan");
+        assertThat(cancelled.at("/document/cancelledBy").asLong()).isEqualTo(checker);
+        assertThat(cancelled.at("/document/cancelledAt").isNull()).isFalse();
+        call(post(path + "/cancel"), checkerToken, Map.of("version", 3, "reason", "Again"), 409);
+        assertThat(inventory()).isEqualTo(economicBefore);
+    }
+
+    @Test
+    void transferLifecycleRequiresExplicitSnapshotReplacementAndDatabaseFreezesSubmittedTerms() throws Exception {
+        long pack = id("insert into units(code,name) values (?, 'Pack') returning id", code());
+        long conversion = id("""
+                insert into unit_conversions(product_id,from_unit_id,to_unit_id,factor)
+                values (?,?,?,12) returning id
+                """, product, pack, unit);
+        var line = transferLine(location(), location(), pack);
+        var created = createLifecycleTransfer(line);
+        long document = created.at("/document/id").asLong();
+        long lineId = created.at("/lines/0/id").asLong();
+        String path = TRANSFERS + "/" + document;
+        jdbc.update("update unit_conversions set factor=13,version=version+1 where id=?", conversion);
+        call(post(path + "/submit"), admin, Map.of("version", 0), 409);
+        var replacement = new java.util.HashMap<String, Object>(line);
+        replacement.put("id", lineId);
+        call(patch(path), admin, Map.of("version", 0, "lines", List.of(replacement)), 200);
+        call(post(path + "/submit"), admin, Map.of("version", 1), 200);
+        call(patch(path), admin, Map.of("version", 2, "note", "Edit after submission"), 409);
+        assertThatThrownBy(() -> jdbc.update("update stock_transfers set note='changed' where id=?", document))
+                .hasStackTraceContaining("Submitted and terminal transfers are immutable");
+        assertThatThrownBy(() -> jdbc.update("delete from stock_transfer_items where id=?", lineId))
+                .hasStackTraceContaining("Frozen transfer lines are immutable");
+        assertThatThrownBy(() -> jdbc.update("update stock_transfer_items set quantity=quantity where id=?", lineId))
+                .hasStackTraceContaining("Frozen transfer lines are immutable");
+        assertThatThrownBy(() -> jdbc.update("""
+                update stock_transfers set status='CONFIRMED', version=version+1, approved_at=now(),
+                approved_by=submitted_by, updated_by=submitted_by where id=?
+                """, document)).hasStackTraceContaining("ck_transfer_lifecycle_evidence");
+        jdbc.update("update unit_conversions set factor=14,version=version+1 where id=?", conversion);
+        call(post(path + "/approve"), login(account("ADMIN")), Map.of("version", 2), 409);
+        var recovery = call(post(path + "/cancel"), admin, Map.of("version", 2, "reason", "Catalog changed"), 200);
+        assertThat(recovery.at("/lines/0/baseQuantity").asInt()).isEqualTo(13);
+    }
+
+    @Test
+    void transferLifecycleRollsBackWhenRequiredAuditFails() throws Exception {
+        var created = createLifecycleTransfer(transferLine(location(), location(), unit));
+        String path = TRANSFERS + "/" + created.at("/document/id").asLong();
+        var tables = List.of("stock_transfers", "stock_transfer_items", "document_sequences", "audit_logs");
+        var before = fingerprints(tables);
+        var economicBefore = inventory();
+        jdbc.execute("""
+                create function reject_transfer_lifecycle_audit() returns trigger language plpgsql as $$
+                begin
+                    if new.action = 'STOCK_TRANSFER_SUBMITTED' then
+                        raise exception 'isolated transfer submission audit failure';
+                    end if;
+                    return new;
+                end;
+                $$
+                """);
+        jdbc.execute("""
+                create trigger reject_transfer_lifecycle_audit before insert on audit_logs
+                for each row execute function reject_transfer_lifecycle_audit()
+                """);
+        try {
+            assertThatThrownBy(() -> call(post(path + "/submit"), admin, Map.of("version", 0), 200))
+                    .hasStackTraceContaining("isolated transfer submission audit failure");
+        } finally {
+            jdbc.execute("drop trigger reject_transfer_lifecycle_audit on audit_logs");
+            jdbc.execute("drop function reject_transfer_lifecycle_audit()");
+        }
+        assertThat(fingerprints(tables)).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(economicBefore);
+        call(post(path + "/submit"), admin, Map.of("version", 0), 200);
+    }
+
+    @Test
+    void transferLifecycleSerializesDraftEditAgainstSubmitAndApprovalAgainstCancel() throws Exception {
+        var created = createLifecycleTransfer(transferLine(location(), location(), unit));
+        String path = TRANSFERS + "/" + created.at("/document/id").asLong();
+        var economicBefore = inventory();
+        assertThat(raceTransferWrites(
+                post(path + "/submit"), admin, Map.of("version", 0),
+                patch(path), admin, Map.of("version", 0, "note", "Competing edit")))
+                .containsExactlyInAnyOrder(200, 409);
+        var current = call(get(path), admin, null, 200);
+        if (current.at("/document/status").asText().equals("DRAFT")) {
+            call(post(path + "/submit"), admin, Map.of("version", 1), 200);
+            current = call(get(path), admin, null, 200);
+        }
+        long version = current.at("/document/version").asLong();
+        String checker = login(account("ADMIN"));
+        assertThat(raceTransferWrites(
+                post(path + "/approve"), checker, Map.of("version", version),
+                post(path + "/cancel"), admin, Map.of("version", version, "reason", "Competing cancellation")))
+                .containsExactlyInAnyOrder(200, 409);
+        assertThat(call(get(path), admin, null, 200).at("/document/version").asLong()).isEqualTo(version + 1);
+        assertThat(inventory()).isEqualTo(economicBefore);
+    }
+
+    private List<Integer> raceTransferWrites(MockHttpServletRequestBuilder first, String firstToken, Object firstBody,
+                                              MockHttpServletRequestBuilder second, String secondToken, Object secondBody) throws Exception {
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var start = new CountDownLatch(1);
+            var left = pool.submit(() -> transferRaceStatus(start, first, firstToken, firstBody));
+            var right = pool.submit(() -> transferRaceStatus(start, second, secondToken, secondBody));
+            transactions.executeWithoutResult(tx -> {
+                jdbc.queryForObject("select id from warehouses where id=? for update", Long.class, warehouse);
+                start.countDown();
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (System.nanoTime() < deadline) {
+                    jdbc.execute("select pg_stat_clear_snapshot()");
+                    Long waiting = jdbc.queryForObject("""
+                            select count(*) from pg_stat_activity
+                            where wait_event_type='Lock' and query ilike '%FROM warehouses WHERE id IN%'
+                            """, Long.class);
+                    if (waiting != null && waiting >= 2) {
+                        return;
+                    }
+                    java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                }
+                throw new AssertionError("Both transfer writers must wait on the shared warehouse");
+            });
+            return List.of(left.get(10, TimeUnit.SECONDS), right.get(10, TimeUnit.SECONDS));
+        }
+    }
+
+    private int transferRaceStatus(CountDownLatch start, MockHttpServletRequestBuilder request, String token,
+                                   Object body) throws Exception {
+        assertThat(start.await(10, TimeUnit.SECONDS)).isTrue();
+        return mvc.perform(request.header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(body))).andReturn().getResponse().getStatus();
+    }
+
+    private JsonNode createLifecycleTransfer(Map<String, Object> line) throws Exception {
+        return call(post(TRANSFERS), admin, Map.of("sourceWarehouseId", warehouse, "destinationWarehouseId", warehouse,
+                "lines", List.of(line)), 201);
+    }
+
+    private Map<String, Object> transferLine(long source, long destination, long enteredUnit) {
+        return Map.of("sourceLocationId", source, "destinationLocationId", destination,
+                "productId", product, "enteredUnitId", enteredUnit, "enteredQuantity", 1);
+    }
+
+    @Test
+    void transferPostingConservesExactCrossWarehouseValueAndReplaysOnlyWithCurrentScope() throws Exception {
+        long balance = valuedBalance();
+        long source = balanceLocation(balance);
+        long targetWarehouse = transferWarehouse();
+        long target = transferLocation(targetWarehouse);
+        seedTransferOpening(targetWarehouse, target, "40", "4000000");
+        jdbc.update("update inventory_valuations set inventory_value=5000000.000000000003 where warehouse_id=? and product_id=?",
+                warehouse, product);
+        long transfer = confirmedTransfer(warehouse, targetWarehouse, List.of(postingLine(source, target, 40)));
+        UUID key = UUID.randomUUID();
+        var receipt = postTransfer(transfer, key, admin, 2, 200);
+        assertThat(receipt.path("status").asText()).isEqualTo("COMPLETED");
+        assertThat(receipt.path("version").asLong()).isEqualTo(3);
+        assertThat(receipt.path("postedAt").asText()).endsWith("Z");
+        var legs = receipt.at("/lines/0/movements");
+        assertThat(legs.get(0).path("movementType").asText()).isEqualTo("TRANSFER_OUT");
+        assertThat(legs.get(1).path("movementType").asText()).isEqualTo("TRANSFER_IN");
+        assertTransferPool(warehouse, "60", "3000000.000000000002");
+        assertTransferPool(targetWarehouse, "80", "6000000.000000000001");
+        assertThat(jdbc.queryForList("""
+                select e.value_delta from stock_posting_evidence e join stock_movements m on m.id=e.movement_id
+                where m.ref_type='STOCK_TRANSFER' and m.ref_id=? order by m.movement_type desc
+                """, BigDecimal.class, transfer)).containsExactly(
+                new BigDecimal("-2000000.000000000001"), new BigDecimal("2000000.000000000001"));
+        var tables = List.of("stock_transfer_posting_operations", "stock_transfers", "audit_logs");
+        var after = fingerprints(tables);
+        var economicAfter = inventory();
+        assertThat(postTransfer(transfer, key, admin, 2, 200)).isEqualTo(receipt);
+        postTransfer(transfer, key, admin, 3, 409);
+        postTransfer(transfer, UUID.randomUUID(), admin, 2, 409);
+        long other = confirmedTransfer(warehouse, targetWarehouse, List.of(postingLine(source, target, 1)));
+        postTransfer(other, key, admin, 2, 409);
+        assertThat(inventory()).isEqualTo(economicAfter);
+        long keeper = account("STOREKEEPER");
+        long assigner = account("ADMIN");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)", keeper, warehouse, assigner);
+        String keeperToken = login(keeper);
+        postTransfer(transfer, key, keeperToken, 2, 404);
+        long movement = legs.get(0).path("movementId").asLong();
+        var local = call(get("/api/v1/inventory/movements/" + movement), keeperToken, null, 200);
+        assertThat(local.path("warehouseId").asLong()).isEqualTo(warehouse);
+        assertThat(local.path("sourceId").asLong()).isZero();
+        var restricted = call(get("/api/v1/inventory/movements").param("sourceType", "STOCK_TRANSFER")
+                .param("sourceId", Long.toString(transfer)), keeperToken, null, 200);
+        assertThat(restricted.path("totalElements").asLong()).isZero();
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                keeper, targetWarehouse, assigner);
+        assertThat(postTransfer(transfer, key, keeperToken, 2, 200)).isEqualTo(receipt);
+        assertThat(fingerprints(tables).getFirst()).isEqualTo(after.getFirst());
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var start = new CountDownLatch(1);
+            var replay = pool.submit(() -> transferRaceStatus(start, transferPostRequest(transfer, key),
+                    keeperToken, Map.of("version", 2)));
+            transactions.executeWithoutResult(tx -> {
+                jdbc.queryForObject("select id from warehouses where id=? for update", Long.class, warehouse);
+                start.countDown();
+                awaitTransferLock("%FROM warehouses WHERE id IN%", 1);
+                jdbc.update("update refresh_tokens set revoked_at=now() where user_id=? and revoked_at is null", keeper);
+            });
+            assertThat(replay.get(10, TimeUnit.SECONDS)).isEqualTo(403);
+        }
+    }
+
+    @Test
+    void transferPostingEnforcesGrossAvailabilityAndSameWarehouseMultilineValueNeutrality() throws Exception {
+        long balance = valuedBalance();
+        long source = balanceLocation(balance);
+        long target = location();
+        jdbc.update("""
+                insert into stock_balances(warehouse_id,location_id,product_id,quantity_on_hand,average_unit_cost)
+                values (?,?,?,10,50000)
+                """, warehouse, target, product);
+        jdbc.update("""
+                update inventory_valuations set physical_quantity=110,inventory_value=5500000 where warehouse_id=? and product_id=?
+                """, warehouse, product);
+        long order = confirmedOrder(80);
+        allocate(order, firstLine(order), balance, 80, UUID.randomUUID(), 200);
+        long rejected = confirmedTransfer(warehouse, warehouse, List.of(postingLine(source, target, 15),
+                postingLine(source, target, 10), postingLine(target, source, 10)));
+        var before = inventory();
+        postTransfer(rejected, UUID.randomUUID(), admin, 2, 422);
+        assertThat(inventory()).isEqualTo(before);
+        long accepted = confirmedTransfer(warehouse, warehouse, List.of(postingLine(source, target, 12),
+                postingLine(source, target, 8), postingLine(target, source, 10)));
+        var poolBefore = fingerprints(List.of("inventory_valuations", "stock_reservations", "stock_reservation_operations"));
+        var receipt = postTransfer(accepted, UUID.randomUUID(), admin, 2, 200);
+        assertThat(receipt.path("lines").size()).isEqualTo(3);
+        assertThat(fingerprints(List.of("inventory_valuations", "stock_reservations", "stock_reservation_operations")))
+                .isEqualTo(poolBefore);
+        assertThat(jdbc.queryForObject("select quantity_on_hand from stock_balances where id=?", BigDecimal.class, balance))
+                .isEqualByComparingTo("90");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from stock_posting_evidence e join stock_movements m on m.id=e.movement_id
+                where m.ref_type='STOCK_TRANSFER' and m.ref_id=? and e.value_delta=0
+                """, Long.class, accepted)).isEqualTo(6);
+    }
+
+    @Test
+    void transferPostingRollsBackAllLegsAndRejectsIncompleteDatabaseEvidence() throws Exception {
+        long balance = valuedBalance();
+        long source = balanceLocation(balance);
+        long targetWarehouse = transferWarehouse();
+        long transfer = confirmedTransfer(warehouse, targetWarehouse,
+                List.of(postingLine(source, transferLocation(targetWarehouse), 10),
+                        postingLine(source, transferLocation(targetWarehouse), 5)));
+        var tables = List.of("stock_transfers", "stock_transfer_posting_operations", "audit_logs");
+        var before = fingerprints(tables);
+        var economicBefore = inventory();
+        assertThatThrownBy(() -> transactions.executeWithoutResult(tx -> jdbc.update("""
+                update stock_transfers set status='COMPLETED',version=version+1,updated_at=statement_timestamp()
+                where id=?
+                """, transfer))).hasStackTraceContaining("Incomplete supported transfer posting");
+        UUID key = UUID.randomUUID();
+        jdbc.execute("""
+                create function reject_transfer_post_audit() returns trigger language plpgsql as $$
+                begin
+                    if new.action = 'STOCK_TRANSFER_POSTED' then
+                        raise exception 'isolated transfer posting audit failure';
+                    end if;
+                    return new;
+                end;
+                $$
+                """);
+        jdbc.execute("""
+                create trigger reject_transfer_post_audit before insert on audit_logs
+                for each row execute function reject_transfer_post_audit()
+                """);
+        try {
+            assertThatThrownBy(() -> postTransfer(transfer, key, admin, 2, 200))
+                    .hasStackTraceContaining("isolated transfer posting audit failure");
+        } finally {
+            jdbc.execute("drop trigger reject_transfer_post_audit on audit_logs");
+            jdbc.execute("drop function reject_transfer_post_audit()");
+        }
+        assertThat(fingerprints(tables)).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(economicBefore);
+        postTransfer(transfer, key, admin, 2, 200);
+        assertThatThrownBy(() -> jdbc.update("delete from stock_transfer_posting_operations where transfer_id=?", transfer))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+    }
+
+    @Test
+    void transferPostingSerializesOppositeTransfersAndSharedReceiptValuation() throws Exception {
+        long opening = valuedBalance();
+        long source = balanceLocation(opening);
+        long targetWarehouse = transferWarehouse();
+        long target = transferLocation(targetWarehouse);
+        seedTransferOpening(targetWarehouse, target, "40", "4000000");
+        long outbound = confirmedTransfer(warehouse, targetWarehouse, List.of(postingLine(source, target, 20)));
+        long inbound = confirmedTransfer(targetWarehouse, warehouse, List.of(postingLine(target, source, 10)));
+        var statuses = raceTransferPosting(transferPostRequest(outbound, UUID.randomUUID()),
+                transferPostRequest(inbound, UUID.randomUUID()));
+        assertThat(statuses).containsExactly(200, 200);
+        long receipt = prepareReceipt(List.of(line(unit, 5, 70000)), List.of(source), List.of(5));
+        long extra = confirmedTransfer(warehouse, targetWarehouse, List.of(postingLine(source, target, 10)));
+        var purchase = post("/api/v1/goods-receipts/" + receipt + "/post").header("Idempotency-Key", UUID.randomUUID().toString());
+        assertThat(raceTransferPosting(transferPostRequest(extra, UUID.randomUUID()), purchase,
+                Map.of("version", 2), Map.of("version", 2))).containsExactly(200, 200);
+        assertThat(jdbc.queryForObject("select sum(inventory_value) from inventory_valuations where product_id=?",
+                BigDecimal.class, product)).isEqualByComparingTo("9350000");
+        assertThat(jdbc.queryForObject("select sum(physical_quantity) from inventory_valuations where product_id=?",
+                BigDecimal.class, product)).isEqualByComparingTo("145");
+        long duplicate = confirmedTransfer(warehouse, targetWarehouse, List.of(postingLine(source, target, 1)));
+        UUID key = UUID.randomUUID();
+        assertThat(raceTransferPosting(transferPostRequest(duplicate, key), transferPostRequest(duplicate, key)))
+                .containsExactly(200, 200);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from stock_movements where ref_type='STOCK_TRANSFER' and ref_id=?
+                """, Long.class, duplicate)).isEqualTo(2);
+    }
+
+    private List<Integer> raceTransferPosting(MockHttpServletRequestBuilder first, MockHttpServletRequestBuilder second)
+            throws Exception {
+        return raceTransferPosting(first, second, Map.of("version", 2), Map.of("version", 2));
+    }
+
+    private List<Integer> raceTransferPosting(MockHttpServletRequestBuilder first, MockHttpServletRequestBuilder second,
+                                            Object firstBody, Object secondBody) throws Exception {
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var start = new CountDownLatch(1);
+            var left = pool.submit(() -> transferRaceStatus(start, first, admin, firstBody));
+            var right = pool.submit(() -> transferRaceStatus(start, second, admin, secondBody));
+            transactions.executeWithoutResult(tx -> {
+                jdbc.queryForObject("select id from products where id=? for update", Long.class, product);
+                start.countDown();
+                awaitTransferLock("%products%", 2);
+            });
+            return List.of(left.get(10, TimeUnit.SECONDS), right.get(10, TimeUnit.SECONDS));
+        }
+    }
+
+    private void awaitTransferLock(String queryPattern, long expected) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline) {
+            jdbc.execute("select pg_stat_clear_snapshot()");
+            Long waiting = jdbc.queryForObject("""
+                    select count(*) from pg_stat_activity where wait_event_type='Lock' and query ilike ?
+                    """, Long.class, queryPattern);
+            if (waiting != null && waiting >= expected) {
+                return;
+            }
+            java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+        }
+        throw new AssertionError("Expected transfer posting transactions to wait on the admitted resource");
+    }
+
+    private long transferWarehouse() {
+        return id("insert into warehouses(code,name) values (?, 'Transfer warehouse') returning id", code());
+    }
+
+    private long transferLocation(long owner) {
+        return id("insert into locations(code,name,warehouse_id) values (?, 'Transfer', ?) returning id", code(), owner);
+    }
+
+    private long balanceLocation(long balance) {
+        return id("select location_id from stock_balances where id=?", balance);
+    }
+
+    private void seedTransferOpening(long owner, long location, String quantity, String value) {
+        jdbc.update("""
+                insert into inventory_valuations(warehouse_id,product_id,physical_quantity,inventory_value,currency)
+                values (?,?,?,?,'VND')
+                """, owner, product, new BigDecimal(quantity), new BigDecimal(value));
+        jdbc.update("""
+                insert into stock_balances(warehouse_id,location_id,product_id,quantity_on_hand,average_unit_cost)
+                values (?,?,?,?,?)
+                """, owner, location, product, new BigDecimal(quantity),
+                new BigDecimal(value).divide(new BigDecimal(quantity), 6, java.math.RoundingMode.HALF_UP));
+    }
+
+    private void assertTransferPool(long owner, String quantity, String value) {
+        var pool = jdbc.queryForMap("select physical_quantity,inventory_value from inventory_valuations where warehouse_id=? and product_id=?",
+                owner, product);
+        assertThat((BigDecimal) pool.get("physical_quantity")).isEqualByComparingTo(quantity);
+        assertThat((BigDecimal) pool.get("inventory_value")).isEqualByComparingTo(value);
+    }
+
+    private Map<String, Object> postingLine(long source, long target, int quantity) {
+        var input = new java.util.HashMap<>(transferLine(source, target, unit));
+        input.put("enteredQuantity", quantity);
+        return input;
+    }
+
+    private long confirmedTransfer(long source, long destination, List<Map<String, Object>> lines) throws Exception {
+        long transfer = call(post(TRANSFERS), admin, Map.of("sourceWarehouseId", source,
+                "destinationWarehouseId", destination, "lines", lines), 201).at("/document/id").asLong();
+        call(post(TRANSFERS + "/" + transfer + "/submit"), admin, Map.of("version", 0), 200);
+        call(post(TRANSFERS + "/" + transfer + "/approve"), login(account("ADMIN")), Map.of("version", 1), 200);
+        return transfer;
+    }
+
+    private MockHttpServletRequestBuilder transferPostRequest(long transfer, UUID key) {
+        return post(TRANSFERS + "/" + transfer + "/post").header("Idempotency-Key", key.toString());
+    }
+
+    private JsonNode postTransfer(long transfer, UUID key, String token, long version, int expected) throws Exception {
+        return call(transferPostRequest(transfer, key), token, Map.of("version", version), expected);
+    }
+
     private long task8AuditCount() {
         return jdbc.queryForObject("""
                 select count(*) from audit_logs
@@ -949,6 +2857,12 @@ class SalesOrderIntegrationTests {
     private void whileLockWaits(java.util.concurrent.Callable<JsonNode> winner,
                                 java.util.concurrent.Callable<JsonNode> contender, String waitingSql,
                                 boolean rollbackWinner) throws Exception {
+        whileLockWaits(winner, contender, waitingSql, rollbackWinner, () -> {});
+    }
+
+    private void whileLockWaits(java.util.concurrent.Callable<JsonNode> winner,
+                                java.util.concurrent.Callable<JsonNode> contender, String waitingSql,
+                                boolean rollbackWinner, Runnable beforeRelease) throws Exception {
         try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
             var request = transactions.execute(tx -> {
                 try {
@@ -964,6 +2878,7 @@ class SalesOrderIntegrationTests {
                             select exists(select 1 from pg_stat_activity where pid <> pg_backend_pid()
                             and pg_backend_pid()=any(pg_blocking_pids(pid)) and query ilike ?)
                             """, Boolean.class, waitingSql))) {
+                        beforeRelease.run();
                         if (rollbackWinner) {
                             tx.setRollbackOnly();
                         }
