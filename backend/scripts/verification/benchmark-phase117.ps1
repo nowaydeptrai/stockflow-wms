@@ -1,5 +1,13 @@
-param([Parameter(Mandatory)][string]$Jar,[ValidateSet('baseline','candidate')][string]$Run,[int]$Samples=30)
+param([Parameter(Mandatory)][string]$Jar,[ValidateSet('baseline','candidate')][string]$Run,[int]$Samples=30,[string]$JavaExecutable)
 $ErrorActionPreference='Stop'
+if (-not $JavaExecutable) {
+    $JavaExecutable = if ($env:JAVA_HOME) {
+        Join-Path $env:JAVA_HOME 'bin/java.exe'
+    } else {
+        'java.exe'
+    }
+}
+$JavaExecutable = (Get-Command -Name $JavaExecutable -CommandType Application -ErrorAction Stop).Source
 Add-Type -AssemblyName System.Net.Http
 $backend=(Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $Jar=(Resolve-Path $Jar).Path
@@ -136,7 +144,7 @@ try{
     $env:JWT_PUBLIC_KEY_PATH=Join-Path $backend 'secrets/jwt-public.pem'
     $env:JWT_ISSUER='urn:stockflow:phase117-isolated'
     $env:JWT_AUDIENCE='stockflow-phase117-isolated'
-    $app=@{FilePath='C:\Program Files\Java\jdk-21\bin\java.exe';WorkingDirectory=$backend;WindowStyle='Hidden';PassThru=$true
+    $app=@{FilePath=$JavaExecutable;WorkingDirectory=$backend;WindowStyle='Hidden';PassThru=$true
         ArgumentList=@('-Duser.timezone=UTC','-Xms256m','-Xmx768m','-jar',('"{0}"' -f $Jar),
             '--spring.profiles.active=dev','--server.address=127.0.0.1','--server.port=0',
             '--logging.level.com.nguyentandung.stockflow.wms=INFO')

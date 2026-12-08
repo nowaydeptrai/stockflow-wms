@@ -6,6 +6,8 @@ Use a currently patched Java 21 distribution, set `JAVA_HOME` to its root and ve
 
 Keep the existing PostgreSQL database running. If you use Compose and PostgreSQL is stopped, run `docker compose up -d postgres` from the repository root.
 
+Set `DB_PASSWORD` in the launching shell before starting the host backend. For Compose, supply it in the shell or in the ignored root `.env` file using the [root environment template](../../.env.example). The host launcher reads its shell environment. Use the existing PostgreSQL role password for an initialized volume. A new environment value does not change that role password.
+
 Keep the development RSA pair in `backend/secrets/jwt-private.pem` (PKCS#8) and `backend/secrets/jwt-public.pem` (X.509). If this is a fresh setup without a development pair, follow the [development key setup](TASK3_IMPLEMENTATION_REPORT.md#development-keys-and-startup) using `backend/secrets/` as the key directory. Restrict access to that directory to accounts that need the keys.
 
 From the repository root, run:

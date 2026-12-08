@@ -36,9 +36,9 @@ The Inventory Postman collection contains 17 requests. Static checks verified JS
 
 ## Persistent verification
 
-The rebuilt backend started at `http://127.0.0.1:8080` against persistent PostgreSQL `stockflow` on `localhost:5432`. Flyway validated all 27 migrations with V27 current. Hibernate initialized with schema validation enabled. Preflight `P68-C3A69225B2E4` recorded anonymous HTTP 401 for Inventory and Valuation, all eight empty inventory fingerprints preserved, and final HTTP 200 UP. The absolute sanitized preflight log is `C:/Users/PC/Desktop/stockflow-wms/backend/logs/task6-phase68-P68-C3A69225B2E4.log`.
+The rebuilt backend started at `http://127.0.0.1:8080` against persistent PostgreSQL `stockflow` on `localhost:5432`. Flyway validated all 27 migrations with V27 current. Hibernate initialized with schema validation enabled. Preflight `P68-C3A69225B2E4` recorded anonymous HTTP 401 for Inventory and Valuation, all eight empty inventory fingerprints preserved, and final HTTP 200 UP. The repository-relative sanitized preflight log is `backend/logs/task6-phase68-P68-C3A69225B2E4.log`.
 
-Authenticated run `P68-5FCBCB5E0671` returned `RESULT PASS`. The absolute sanitized log is `C:/Users/PC/Desktop/stockflow-wms/backend/logs/task6-phase68-P68-5FCBCB5E0671.log`. Administrator `admin` (ID 20) authenticated with the expected inventory, batch, financial and warehouse grants. All eight Inventory read routes were exercised. Five list routes returned HTTP 200 with empty authorized pages and three missing details returned HTTP 404. The product-filtered valuation list returned an empty page with zero active warehouses. Explicit inactive warehouse requests returned HTTP 403, invalid parameters and unsupported selectors returned HTTP 400, and page field allowlists passed. The seven non-financial response contracts were preserved. Isolated PostgreSQL covered populated response fields, denial without cost access and financial warehouse isolation.
+Authenticated run `P68-5FCBCB5E0671` returned `RESULT PASS`. The repository-relative sanitized log is `backend/logs/task6-phase68-P68-5FCBCB5E0671.log`. Administrator `admin` (ID 20) authenticated with the expected inventory, batch, financial and warehouse grants. All eight Inventory read routes were exercised. Five list routes returned HTTP 200 with empty authorized pages and three missing details returned HTTP 404. The product-filtered valuation list returned an empty page with zero active warehouses. Explicit inactive warehouse requests returned HTTP 403, invalid parameters and unsupported selectors returned HTTP 400, and page field allowlists passed. The seven non-financial response contracts were preserved. Isolated PostgreSQL covered populated response fields, denial without cost access and financial warehouse isolation.
 
 All eight persistent inventory fingerprints matched. The verification session family was revoked, the revoked bearer returned HTTP 401 for batch and valuation reads, and final health returned HTTP 200 UP. Populated costing and mutations ran in disposable PostgreSQL.
 
@@ -96,9 +96,9 @@ The release adds warehouse-scoped stock and batch reads, atomic inventory postin
 - `backend/docs/PROJECT_STRUCTURE.md`
 - `backend/docs/TASK6_FINAL_ACCEPTANCE_REPORT.md`
 - `backend/docs/TASK6_IMPLEMENTATION_REPORT.md`
-- `[Private planning excerpt removed.]
-
-/TASK6_README.md`
+- `backend/postman/StockFlow-Task6.postman_collection.json`
+- `backend/postman/StockFlow-Task6-Local.postman_environment.json`
+- `backend/postman/TASK6_README.md`
 - `backend/scripts/benchmarks/benchmark-task6.py`
 - `backend/scripts/verification/verify-phase63-read-local.ps1`
 - `backend/src/main/java/com/nguyentandung/stockflow/wms/inventory/api/InventoryValuationController.java`

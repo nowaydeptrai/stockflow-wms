@@ -1,337 +1,119 @@
 # StockFlow WMS
 
-![Version](https://img.shields.io/badge/version-v0.11.0-blue)
-![Java](https://img.shields.io/badge/Java-21-orange)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-Backend-brightgreen)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)
-![Tests](https://img.shields.io/badge/tests-437%20passed-brightgreen)
-![Status](https://img.shields.io/badge/status-In%20Development-yellow)
+[![Version](https://img.shields.io/badge/version-v0.11.0-blue)](backend/docs/TASK11_RELEASE_MANIFEST.md)
+[![Tests](https://img.shields.io/badge/v0.11.0_tests-437_passed-brightgreen)](backend/docs/TASK11_FINAL_ACCEPTANCE_REPORT.md)
 
-## Overview
+StockFlow WMS is a warehouse management backend for a single company operating multiple warehouses. It tracks stock from purchase receipt and valuation through reservation, sales issue, stocktaking correction, and reporting.
 
-**StockFlow WMS** is a Warehouse Management System designed to streamline inventory control, warehouse operations, purchasing, and sales management.
+**Verified v0.11.0 release:** 437 automated tests passed, plus 24 Newman requests and assertions. The backend exposes 134 business endpoints and 154 v1 handlers, with 48 application tables, 42 Flyway migrations, six roles, and 76 permissions.
 
-The system follows a modular monolithic architecture, emphasizing scalability, transactional consistency, security, maintainability, and accurate inventory valuation.
+## Business workflows
 
-## Key Features
+| Area | Capabilities |
+| --- | --- |
+| Catalog and warehouse | Products, units and conversions, barcodes, batches, partners, warehouses, locations, and warehouse assignments |
+| Purchasing and sales | Purchase orders and goods receipts, sales orders, stock reservations, goods issues, and fulfillment history |
+| Inventory | Balances, movement history, product valuation, warehouse transfers, signed adjustments, and reconciliation |
+| Stocktaking | Full and targeted blind counts, recounts, independent variance review, linked adjustment drafts, and investigation |
+| Reporting | Inventory, fulfillment, warehouse distribution, batch expiry, stocktaking, dashboard KPIs, and bounded CSV export |
 
-### Authentication & Authorization
+## Architecture
 
-- JWT-based authentication using RS256.
-- Secure refresh token rotation and session management.
-- Role-based access control (RBAC).
-- Fine-grained permission management.
-- Warehouse-scoped authorization.
-- Administrative user and role management.
-
-### Master Data Management
-
-- Product and category management.
-- Units of measurement and unit conversions.
-- Barcode management.
-- Supplier and customer management.
-- Historical data preservation.
-
-### Warehouse Management
-
-- Multiple warehouse support.
-- Storage location management.
-- Warehouse access assignments.
-- Warehouse and location lifecycle management.
-
-### Inventory Management
-
-- Real-time inventory balance tracking.
-- Physical, reserved, and available stock.
-- Batch management.
-- Immutable stock movement history.
-- Moving Weighted Average (MWA) valuation.
-- Stock reservation and release.
-- Inventory reconciliation.
-
-### Purchasing Management
-
-- Purchase order management.
-- Document approval workflows.
-- Goods receipt management.
-- Partial and complete order fulfillment.
-- Atomic inventory posting.
-- Purchase cost tracking.
-- Idempotent transaction processing.
-
-### Sales Management
-
-- Sales order management.
-- Sales order approval workflows.
-- Stock allocation and reservation.
-- Goods issue management.
-- Partial and complete fulfillment.
-- Inventory cost calculation.
-- Sales fulfillment reconciliation.
-- Secure reservation handoff.
-
-### Stock Transfer & Adjustment
-
-- Atomic cross-warehouse and same-warehouse transfers with paired stock movements and exact value conservation.
-- Signed adjustments with approved base-unit cost for increases and moving weighted average valuation for decreases.
-- Warehouse-scoped drafts, maker-checker approval and reservation protection during posting.
-- Idempotent posting replay, immutable evidence and read-only reconciliation with permission-gated monetary details.
-
-### Stocktaking and Operational Audit
-
-- Full and targeted stocktaking with blind observations, movement invalidation, and traceable recounts.
-- Independent variance review and idempotent correction drafts that use the existing Stock Adjustment lifecycle.
-- Scoped count-to-adjustment investigation and paginated, metadata-only operational audit.
-
-## Technology Stack
-
-| Component | Technology |
-|---|---|
-| Programming Language | Java 21 |
-| Backend Framework | Spring Boot |
-| Security | Spring Security, JWT, OAuth2 |
-| Database | PostgreSQL 16 |
-| ORM | Spring Data JPA, Hibernate |
-| Database Migration | Flyway |
-| Build Tool | Maven |
-| Containerization | Docker, Docker Compose |
-| Testing | JUnit, MockMvc, Testcontainers |
-| API Testing | Postman |
-| Version Control | Git, GitHub |
-
-## System Architecture
-
-The backend uses a modular monolithic architecture with clearly defined business domains.
+Java 21 and Spring Boot 4 form a modular monolith backed by PostgreSQL 16. Flyway manages the schema, Maven builds the application, and Docker supports local setup and isolated PostgreSQL integration tests.
 
 ```mermaid
-flowchart TD
-    Client[Client Application]
-    API[REST API Layer]
-    Security[Authentication and Authorization]
-    Catalog[Master Data]
-    Warehouse[Warehouse Management]
-    Purchasing[Purchasing]
-    Sales[Sales]
-    Transfer[Stock Transfer - In Development]
-    Adjustment[Stock Adjustment - In Development]
-    Inventory[Inventory Engine]
-    Audit[Audit and Transaction Evidence]
-    DB[(PostgreSQL)]
-
-    Client --> API
-    API --> Security
-    Security --> Catalog
-    Security --> Warehouse
-    Security --> Purchasing
-    Security --> Sales
-    Security --> Transfer
-    Security --> Adjustment
-
-    Purchasing --> Inventory
-    Sales --> Inventory
-    Transfer --> Inventory
-    Adjustment --> Inventory
-
-    Catalog --> DB
-    Warehouse --> DB
+flowchart LR
+    Client[API clients and Postman] --> REST
+    subgraph App[Spring Boot modular monolith]
+        REST[Versioned REST API] --> Auth[Identity and access control]
+        REST --> Workflow[Catalog, warehouse, purchasing, sales and stocktaking]
+        Workflow --> Inventory[Inventory posting and valuation]
+        REST --> Reports[Read-only reports and exports]
+    end
+    Auth --> DB[(PostgreSQL)]
     Inventory --> DB
-    Inventory --> Audit
-    Audit --> DB
+    Workflow --> DB
+    Reports --> DB
+    Flyway[Flyway migrations] --> DB
 ```
 
-## Current release
+### Database relationships
 
-**v0.11.0 — End Business Backend** completes Task 11 with 437 passing tests, 134 business endpoints, 154 v1 handlers, 42 Flyway migrations, 48 application tables, six roles and 76 permissions.
+Selected relationships from [the Flyway schema](backend/src/main/resources/db/migration). Receipts and issues may also exist without a linked order. Stocktaking corrections link reviewed variances to stock adjustments.
 
-## Reporting and Dashboard
-
-Task 11 adds scoped Inventory and valuation reporting, Purchasing and Sales fulfillment, warehouse and expiry summaries, blind and reviewer Stocktaking views, Dashboard trends, and eight bounded CSV exports. The release retains Flyway V42 and the existing permission registry. [Reporting API](backend/docs/REPORTING_API_DESIGN.md) · [Acceptance](backend/docs/TASK11_FINAL_ACCEPTANCE_REPORT.md) · [Performance](backend/docs/TASK11_PERFORMANCE_REPORT.md) · [Release manifest](backend/docs/TASK11_RELEASE_MANIFEST.md)
-
-The complete Newman suite passed 24 requests and 24 assertions. Broad Dashboard measured 5.00 s median and 5.18 s P95 in the isolated benchmark. Narrow Purchasing increased from 23 to 26 ms. Production hardening and capacity validation remain roadmap work.
-
-## Inventory Integrity
-
-StockFlow WMS enforces the following principles:
-
-- Physical stock cannot become negative.
-- Reserved stock cannot exceed physical stock.
-- Available stock equals physical stock minus reserved stock.
-- Inventory valuation uses Moving Weighted Average.
-- Stock movements and posting evidence are immutable.
-- Inventory posting is atomic and transactional.
-- Duplicate requests cannot produce duplicate economic effects.
-- Financial information is protected by dedicated permissions.
-- Historical document and conversion information is preserved.
-
-## Project Structure
-
-```text
-stockflow-wms/
-├── backend/
-│   ├── src/
-│   │   ├── main/
-│   │   └── test/
-│   ├── docs/
-│   ├── postman/
-│   ├── scripts/
-│   ├── pom.xml
-│   └── mvnw.cmd
-├── frontend/
-├── docker-compose.yml
-├── .gitignore
-└── README.md
+```mermaid
+erDiagram
+    WAREHOUSES ||--o{ LOCATIONS : contains
+    LOCATIONS ||--o{ STOCK_BALANCES : holds
+    PRODUCTS ||--o{ STOCK_BALANCES : tracked_in
+    PRODUCTS ||--o{ BATCHES : identifies
+    PURCHASE_ORDERS o|--o{ GOODS_RECEIPTS : fulfilled_by
+    SALES_ORDERS o|--o{ GOODS_ISSUES : fulfilled_by
+    WAREHOUSES ||--o{ STOCKTAKING_SESSIONS : hosts
+    STOCKTAKING_SESSIONS ||--o{ STOCKTAKING_COORDINATES : includes
+    STOCKTAKING_COORDINATES ||--o| STOCKTAKING_VARIANCE_REVIEWS : reviewed_in
+    STOCKTAKING_VARIANCE_REVIEWS ||--o{ STOCKTAKING_CORRECTIONS : corrected_by
+    STOCK_ADJUSTMENTS ||--o| STOCKTAKING_CORRECTIONS : linked_by
 ```
 
-## Getting Started
+Bearer sessions support revocation. Access depends on effective permissions and active warehouse scope. Financial evidence requires additional grants, and blind counts restrict access to expected stock. Transfer and adjustment posting use transactional updates, deterministic locking and idempotent replay. Independent approval applies where required. Moving weighted-average valuation uses authoritative scale-12 value and immutable posting evidence.
 
-### Prerequisites
+[Authorization matrix](backend/docs/AUTHORIZATION_MATRIX.md) · [Inventory valuation policy](backend/docs/INVENTORY_VALUATION_POLICY.md)
 
-- Java Development Kit 21
-- PostgreSQL 16
-- Docker Desktop
-- Git
+## Run locally
 
-### Clone the Repository
-
-```bash
-git clone https://github.com/nowaydeptrai/stockflow-wms.git
-cd stockflow-wms
-```
-
-Repository access is required while the project remains private.
-
-### Database Configuration
-
-Configure the local PostgreSQL database and development environment before starting the backend.
-
-Refer to the development documentation for database credentials, environment configuration, RSA keys, and administrator initialization.
-
-Never commit actual credentials or private keys.
-
-### Run the Backend
-
-From the repository root using PowerShell:
+Install JDK 21, Docker with Compose, PowerShell, and OpenSSL or an equivalent RSA key generator. From the repository root, create a local key pair if none exists. Keep the keys in the ignored `backend/secrets/` directory.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\backend\run-dev.ps1
-```
-
-### Health Check
-
-```text
-http://localhost:8080/actuator/health
-```
-
-Expected response when the application is healthy:
-
-```json
-{
-  "status": "UP"
+if ((Test-Path backend/secrets/jwt-private.pem) -or (Test-Path backend/secrets/jwt-public.pem)) {
+    throw 'A JWT key already exists. Reuse the pair or restore the missing key.'
 }
+New-Item -ItemType Directory -Force backend/secrets | Out-Null
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out backend/secrets/jwt-private.pem
+openssl pkey -in backend/secrets/jwt-private.pem -pubout -out backend/secrets/jwt-public.pem
 ```
 
-## Testing
-
-Run the complete automated regression suite:
+Copy [`.env.example`](.env.example) to the ignored root `.env` if one does not exist. Set `DB_PASSWORD` to the password of the existing PostgreSQL role, or choose a local password for a new volume. Use single quotes around a literal Compose value that contains a dollar sign. Changing the file does not update an initialized PostgreSQL role.
 
 ```powershell
-cd backend
+docker compose up -d postgres
+```
+
+For host startup, set `DB_PASSWORD` in the launching PowerShell session through your local credential provider. Compose reads its own `.env` file and the host process uses its shell environment. Optionally set `DB_URL` and `DB_USERNAME` for a different database. For initial administrator provisioning on a fresh instance, use the optional `APP_ADMIN_*` settings in the [backend environment template](backend/.env.example) and [development guide](backend/docs/DEVELOPMENT_SETUP.md), supplying the password privately and disabling bootstrap afterward.
+
+```powershell
+.\backend\run-dev.ps1
+```
+
+In another terminal, check `http://127.0.0.1:8080/actuator/health`. To run the backend in Compose instead, use `docker compose up -d --build backend`. For first-time administrator provisioning, the host startup path exposes the bootstrap environment settings directly.
+
+## API and testing
+
+The REST API is under `/api/v1`. See the [API conventions](backend/docs/API_STANDARDS.md), [authentication](backend/docs/API_AUTHENTICATION.md), [reporting API](backend/docs/REPORTING_API_DESIGN.md), and [Postman assets](backend/postman). Import the [Task 11 collection](backend/postman/StockFlow-Task11.postman_collection.json) and [local environment](backend/postman/StockFlow-Task11-Local.postman_environment.json). Sign in with `POST /api/v1/auth/login` and set the environment?s `access_token` locally from the response. Keep exported credentials and session tokens out of Git.
+
+Run the automated suite with Docker running for PostgreSQL integration tests.
+
+```powershell
+Set-Location backend
 .\mvnw.cmd clean verify
 ```
 
-The test suite covers:
+The [v0.11.0 acceptance report](backend/docs/TASK11_FINAL_ACCEPTANCE_REPORT.md) records the released artifact, authenticated verification, fingerprint preservation, and session revocation. [Release notes](RELEASE_NOTES_v0.11.0.md)
 
-- Authentication and authorization.
-- Database constraints.
-- Business validation.
-- Inventory quantity and valuation.
-- Transaction rollback.
-- Concurrent stock operations.
-- Idempotency and replay protection.
-- Warehouse access isolation.
-- Purchasing and sales integration.
+## Measured performance
 
-## API Documentation
+These are HTTP medians from isolated local PostgreSQL fixtures. The [benchmark report](backend/docs/TASK11_PERFORMANCE_REPORT.md) documents dataset sizes, warm-up, samples, and query plans.
 
-The backend provides RESTful APIs under:
+| Workload | Before | After |
+| --- | ---: | ---: |
+| Broad purchasing report | 3,090 ms | 32 ms |
+| Broad sales report | 2,594 ms | 30 ms |
+| Purchasing CSV | 3,905 ms | 159 ms |
+| Sales CSV | 2,650 ms | 177 ms |
+| Narrow purchasing report | 23 ms | 26 ms |
 
-```text
-/api/v1/
-```
+The broad dashboard completed 30 of 30 requests at a 5.00 s median and 5.18 s P95. Dashboard latency and the narrow purchasing regression remain limitations. The measurements establish no production SLA. The [benchmark runner](backend/scripts/verification/benchmark-phase117.ps1) accepts `-JavaExecutable` and otherwise uses `JAVA_HOME` or `PATH`.
 
-Technical documentation is available in:
+## Roadmap
 
-- [Backend Documentation](backend/docs/)
-- [Postman Collections](backend/postman/)
-- [Development Setup](backend/docs/DEVELOPMENT_SETUP.md)
-- [Authorization Matrix](backend/docs/AUTHORIZATION_MATRIX.md)
-- [Task 8 Final Acceptance Report](backend/docs/TASK8_FINAL_ACCEPTANCE_REPORT.md)
-
-## Security
-
-Security is integrated into the application architecture through:
-
-- RS256 JWT authentication.
-- BCrypt password hashing.
-- Refresh token rotation.
-- Session revocation.
-- Method-level authorization.
-- Warehouse-level access control.
-- Financial data confidentiality.
-- Transactional audit logging.
-- Strict request validation.
-
-Public production deployment requires additional infrastructure and security hardening.
-
-## Development Roadmap
-
-- [x] Project Foundation
-- [x] Database and Persistence
-- [x] Authentication and Authorization
-- [x] Master Data Management
-- [x] Warehouse and Location Management
-- [x] Inventory Core
-- [x] Purchasing and Goods Receipt
-- [x] Sales Order and Goods Issue
-- [x] Stock Transfer and Adjustment
-- [x] Operational Completion
-- [x] Reporting and Dashboard
-
-## Release History
-
-| Version | Description | Status |
-|---|---|---|
-| v0.3.0 | Authentication and Authorization | Released |
-| v0.4.0 | Master Data Management | Released |
-| v0.5.0 | Warehouse and Location Management | Released |
-| v0.6.0 | Inventory Core | Released |
-| v0.7.0 | Purchasing and Goods Receipt | Released |
-| v0.8.0 | Sales Order and Goods Issue | Released |
-| v0.9.0 | Stock Transfer and Adjustment | Released |
-| v0.10.0 | Operational Completion | Released |
-| v0.11.0 | End Business Backend | Released |
-
-v0.10.0 passed final Task 10 acceptance with 408 tests, 124 business endpoints, 144 v1 handlers, Flyway V42, 48 application tables, six roles, and 76 permissions. The complete 19-request Newman run and authenticated verification P104-F623EE63FC58 passed. [Final acceptance](backend/docs/TASK10_FINAL_ACCEPTANCE_REPORT.md) · [Performance](backend/docs/TASK10_PERFORMANCE_REPORT.md) · [Release manifest](backend/docs/TASK10_RELEASE_MANIFEST.md)
-
-## Project Status
-
-StockFlow WMS is under active development.
-
-The backend is being developed and verified incrementally through structured implementation phases, automated regression testing, security audits, concurrency audits, and integration acceptance.
-
-The frontend is not yet considered feature-complete.
-
-## Author
-
-**nowaydeptrai**
-
-- GitHub: [@nowaydeptrai](https://github.com/nowaydeptrai)
-
----
-
-**StockFlow WMS — Reliable Inventory. Efficient Warehouse Operations.**
-
-## Replacement roadmap
-
-
-The v1.0.0 launch requires an approved exception process for supplier returns, customer returns, and posted-document reversal, or separate implementation approval. See the [Task 10 implementation report](backend/docs/TASK10_IMPLEMENTATION_REPORT.md).
+v0.11.0 completes the business backend milestone. The frontend is a React/Vite scaffold. Next are the frontend application, production hardening and deployment, then system acceptance for v1.0.0. Supplier returns, customer returns, and posted-document reversal remain conditional v1.0.0 launch requirements.
