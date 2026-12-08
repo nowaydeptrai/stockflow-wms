@@ -61,6 +61,16 @@ public class SalesFulfillmentService {
                 'movementId',m.id,'signedBaseQuantity',m.quantity)), false)
             """;
 
+    /** Shared issue validation for a reporting cohort whose scoped sales header is aliased as o. */
+    public static String reportingIssues() {
+        return ("""
+                SELECT i.sales_order_item_id AS source,i.product_id,i.base_unit_id,i.quantity,p.posted_at,g.id AS document_id,
+                       e.value_delta,e.currency,g.trusted_claims,
+                       (p.issue_id IS NULL OR r.id IS NULL OR op.operation_id IS NULL OR e.movement_id IS NULL OR m.id IS NULL) AS missing,
+                """ + VERIFIED_ISSUE + " AS verified " + ISSUES + """
+                 AND g.status='COMPLETED' AND g.warehouse_id=:warehouse AND i.warehouse_id=:warehouse
+                """).replace(":order","o.id").replace(":warehouse","o.warehouse_id");
+    }
     private final SalesOrderService orders;
     private final GoodsIssuePostingStore posting;
     private final JdbcClient jdbc;

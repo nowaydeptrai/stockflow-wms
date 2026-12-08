@@ -102,3 +102,33 @@ Phase 10.3 adds the investigation and operational audit probe folder. It checks 
 ### Complete Task 10 acceptance run
 
 Run the full Task 10 collection in one iteration with its local environment, covering all 13 routes, login and logout, three revoked-bearer checks, and final health. The Phase 104 verifier can launch the full Newman collection from its masked administrator prompt and then signs in separately for independent persistent checks. The runner keeps credentials and session tokens in memory. Set the Newman module parameter to an installed Newman package directory. Use the accepted loopback backend and confirm the missing-session sentinel is absent. Populated workflows and contention use the isolated Maven acceptance fixtures.
+
+## Task 11 reporting
+
+The Task 11 collection contains three authenticated Phase 111 read probes. Use a local token in the blank environment or let the persistent verifier pass its masked-prompt session to Newman in memory. The wider success and scope cases use isolated PostgreSQL. [Reporting API](../docs/REPORTING_API_DESIGN.md)
+
+### Phase 112 order reporting
+
+Run **Phase 112 order reporting probes** in the Task 11 collection. The two authenticated GETs verify report page shape and omission of default financial fields. The persistent verifier supplies the short-lived test bearer to Newman via stdin and revokes the session afterward. Keep saved bearer variables empty.
+
+### Phase 113 operational reporting
+
+Run **Phase 113 operational reporting probes** in the Task 11 collection. The three authenticated GETs exercise distribution, expiry with an explicit zero-day horizon, and blind count progress. They check the report page envelope and default omission of protected and financial fields.
+
+### Phase 114 dashboard
+
+Run **Phase 114 dashboard probe** in the Task 11 collection. It checks an authenticated dashboard request with a bounded historical window and verifies that current and movement value are absent without financial opt-in.
+
+### Phase 115 CSV exports
+
+Run **Phase 115 CSV export probes** in the Task 11 collection. The eight authenticated GET requests verify the CSV type, fixed attachment filenames, no-store policy and initial report column. The bounded movement probe uses an explicit historical date window. CSV export selectors exclude interactive paging parameters.
+
+### Phase 116 security probes
+
+Run **Phase 116 reporting security probes** in the Task 11 collection. The authenticated requests cover repeated warehouse selectors, blind stocktaking CSV headers, and default Dashboard omission of financial and correction fields. The isolated regression suite supplies the six-role, partial-grant and revocation coverage.
+### Phase 117 reporting semantics
+
+Run the Phase 117 reporting semantics probes on the tested artifact to check Purchasing and Sales page bounds, the bounded Dashboard trend window and safe CSV metadata. Performance measurements use the separate disposable PostgreSQL benchmark harness.
+### Phase 118 complete Task 11 acceptance
+
+Run the Task 11 collection across all seven folders. The release verifier supplies a masked administrator credential to the complete-suite runner, which uses its own session. It checks 24 requests and 24 assertions, revokes the session, and requires HTTP 401 before the verifier opens an independent session for its read-only artifact and fingerprint checks.

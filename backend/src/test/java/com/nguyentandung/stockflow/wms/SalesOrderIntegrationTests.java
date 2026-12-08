@@ -380,6 +380,10 @@ class SalesOrderIntegrationTests {
         call(post(second + "/review"), secondReviewer, Map.of("version", 6), 200);
         assertThat(call(post(path + "/complete"), secondReviewer, Map.of("version", 7), 200)
                 .path("status").asText()).isEqualTo("COMPLETED");
+        var reported = call(get("/api/v1/reports/stocktaking").param("sessionId",path.substring(path.lastIndexOf('/')+1))
+                .param("includeVariance","true"),secondReviewer,null,200).at("/rows/0");
+        assertThat(reported.at("/progress/completedSessions").asLong()).isOne();
+        assertThat(reported.at("/variance/zero").asLong()).isEqualTo(2);
         call(post(path + "/cancel"), admin, Map.of("version", 8, "reason", "Closed count"), 409);
     }
 
@@ -395,6 +399,10 @@ class SalesOrderIntegrationTests {
                 UPDATE stocktaking_coordinates SET opened_at=clock_timestamp()-interval '6 minutes',
                     opened_by=?, expected_quantity=100, snapshot_balance_id=?, snapshot_movements=0 WHERE id=?
                 """, actor, balance, coordinateId);
+        var report = call(get("/api/v1/reports/stocktaking").param("sessionId",path.substring(path.lastIndexOf('/')+1)),
+                admin,null,200).at("/rows/0/progress");
+        assertThat(report.path("expiredUnobserved").asLong()).isOne();
+        assertThat(report.path("uncounted").asLong()).isOne();
         call(post(coordinate + "/observe"), admin, Map.of("version", 0, "quantity", 100, "evidence", "Expired"), 409);
         String reviewer = login(account("ADMIN"));
         call(post(coordinate + "/review"), reviewer, Map.of("version", 0), 409);
@@ -434,6 +442,23 @@ class SalesOrderIntegrationTests {
         assertThat(replacement).isNotEqualTo(original);
         assertThat(id("select count(*) from stocktaking_corrections where adjustment_id=? and replaces_operation_id=?",
                 replacement, key)).isOne();
+        var corrections = call(get("/api/v1/reports/stocktaking")
+                .param("sessionId",path.substring(path.lastIndexOf('/')+1)).param("includeCorrections","true"),
+                reviewer,null,200).at("/rows/0");
+        assertThat(corrections.at("/corrections/pending").asLong()).isOne();
+        assertThat(corrections.at("/corrections/cancelled").asLong()).isOne();
+        assertThat(corrections.at("/corrections/replaced").asLong()).isOne();
+        assertThat(corrections.at("/corrections/outstanding").asLong()).isOne();
+        assertThat(corrections.has("variance")).isFalse();
+        assertThat(corrections.path("corrections").has("value")).isFalse();
+        String selectedWarehouse = Long.toString(warehouse);
+        assertThat(call(get(DASHBOARD).param("warehouseId",selectedWarehouse),reviewer,null,200)
+                .path("operations").has("corrections")).isFalse();
+        var dashboardCorrections = call(get(DASHBOARD).param("warehouseId",selectedWarehouse)
+                .param("includeCorrections","true"),reviewer,null,200).at("/operations/corrections");
+        assertThat(dashboardCorrections.path("pending")).isEqualTo(corrections.at("/corrections/pending"));
+        assertThat(dashboardCorrections.at("/outstanding/value")).isEqualTo(corrections.at("/corrections/outstanding"));
+
         call(post(ADJUSTMENTS + "/" + replacement + "/submit"), reviewer, Map.of("version", 0), 200);
         call(post(ADJUSTMENTS + "/" + replacement + "/approve"), admin, Map.of("version", 1), 200);
         long intervening = confirmedAdjustment(List.of(adjustmentPostingLine(location, 1, "50000")));
@@ -937,6 +962,1049 @@ class SalesOrderIntegrationTests {
         call(post(ADJUSTMENTS + "/" + adjustment + "/approve"), admin, Map.of("version", 1), 200);
     }
 
+    private static final String REPORTS = "/api/v1/reports/inventory";
+
+    @Test
+    void phase118IntegratedReportingReconcilesIndependentOperationalExpectations() throws Exception {
+        long source = location();
+        postPurchaseReceipt(source,100,50);
+        long balance = id("select id from stock_balances where location_id=? and product_id=?",source,product);
+        long inbound = prepareReceipt(List.of(line(unit,20,50)),List.of(source),List.of(20));
+        String home = Long.toString(warehouse);
+        var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactions.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            snapshot.executeWithoutResult(tx -> {
+                try {
+                    var before = call(get(REPORTS+"/valuations").param("warehouseId",home),admin,null,200).at("/rows/0");
+                    executor.submit(() -> postReceipt(inbound,UUID.randomUUID())).get(15,TimeUnit.SECONDS);
+                    var during = call(get(DASHBOARD).param("warehouseId",home).param("includeFinancial","true"),admin,null,200);
+                    assertThat(during.at("/inventory/value/value/amount").asText()).isEqualTo("5000.000000000000");
+                    assertThat(csv(get(EXPORTS+"inventory-valuations").param("warehouseId",home),admin))
+                            .contains(before.path("inventoryValue").asText());
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
+        }
+        long order = confirmedOrder(30);
+        long salesLine = firstLine(order);
+        long consumed = allocate(order,salesLine,balance,20,UUID.randomUUID(),200).at("/reservation/id").asLong();
+        allocate(order,salesLine,balance,10,UUID.randomUUID(),200);
+        long maker = account("ADMIN");
+        long issue = approvedIssue(order,maker,login(maker),List.of(consumed),List.of(20));
+        issuePost(issue,UUID.randomUUID(),admin,2,200);
+        long other = transferWarehouse();
+        long target = transferLocation(other);
+        long transfer = confirmedTransfer(warehouse,other,List.of(postingLine(source,target,15)));
+        postTransfer(transfer,UUID.randomUUID(),admin,2,200);
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(source,5,null)));
+        postAdjustment(adjustment,UUID.randomUUID(),admin,2,200);
+
+        String count = phase104Targeted(source);
+        String session = count.substring(count.lastIndexOf('/')+1);
+        String coordinate = countCoordinate(count);
+        long counterId = account("STOREKEEPER");
+        assignReportWarehouse(counterId,warehouse);
+        String counter = login(counterId);
+        observeCount(coordinate,counter,0,78);
+        String reviewer = login(account("ADMIN"));
+        assertThat(call(post(coordinate+"/review"),reviewer,Map.of("version",2),200)
+                .path("variance").decimalValue()).isEqualByComparingTo("-2");
+        long correction = countCorrection(coordinate,"correction",reviewer,UUID.randomUUID(),Map.of("version",3),200)
+                .path("adjustmentId").asLong();
+        approveCountAdjustment(correction,reviewer);
+        postAdjustment(correction,UUID.randomUUID(),admin,2,200);
+        call(post(count+"/complete"),reviewer,Map.of("version",4),200);
+
+        long batchUnit = id("insert into units(code,name) values (?, 'Batch unit') returning id",code());
+        long tracked = id("insert into products(sku,name,base_unit_id,track_batch) values (?, 'Batch product', ?,true) returning id",
+                code(),batchUnit);
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        long batch = id("insert into batches(product_id,batch_number,expires_on) values (?,?,?) returning id",
+                tracked,code(),today.plusDays(2));
+        jdbc.update("insert into stock_balances(warehouse_id,location_id,product_id,batch_id,quantity_on_hand,average_unit_cost)"
+                +" values (?,?,?,?,7,20)",warehouse,source,tracked,batch);
+        jdbc.update("insert into inventory_valuations(warehouse_id,product_id,physical_quantity,inventory_value,currency)"
+                +" values (?,?,7,140,'VND')",warehouse,tracked);
+        long viewer = account("VIEWER");
+        grant(viewer,"REPORT_READ","STOCKTAKING_READ","STOCK_TRANSFER_READ");
+        assignReportWarehouse(viewer,warehouse);
+        String blind = login(viewer);
+        var tables = List.of("stocktaking_sessions","stocktaking_coordinates","stocktaking_variance_reviews",
+                "stocktaking_corrections","stocktaking_closures","audit_logs","stock_transfer_posting_operations",
+                "stock_adjustment_posting_operations","goods_issue_posting_operations","goods_receipt_posting_operations");
+        var before = fingerprints(tables);
+        var economics = inventory();
+
+        var stock = call(get(REPORTS+"/quantities").param("warehouseId",home).param("limit","1"),admin,null,200);
+        assertThat(stock.at("/rows/0/physical").decimalValue()).isEqualByComparingTo("78");
+        assertThat(stock.at("/rows/0/reserved").decimalValue()).isEqualByComparingTo("10");
+        assertThat(stock.at("/rows/0/available").decimalValue()).isEqualByComparingTo("68");
+        var next = call(get(REPORTS+"/quantities").param("warehouseId",home).param("cursor",stock.path("nextCursor").asText()),
+                admin,null,200).at("/rows/0");
+        assertThat(next.path("baseUnitId").asLong()).isEqualTo(batchUnit);
+        assertThat(next.path("physical").decimalValue()).isEqualByComparingTo("7");
+        var summary = call(get("/api/v1/reports/warehouses").param("warehouseId",home),admin,null,200).at("/rows/0");
+        assertThat(summary.path("stockedSkuCount").asLong()).isEqualTo(2);
+        assertThat(summary.has("physical")).isFalse();
+        var expiry = call(get("/api/v1/reports/batches").param("warehouseId",home).param("horizonDays","2"),admin,null,200).at("/rows/0");
+        assertThat(expiry.path("expiryStatus").asText()).isEqualTo("EXPIRING");
+        assertThat(expiry.path("batchId").asLong()).isEqualTo(batch);
+        assertThat(csv(get(EXPORTS+"batches").param("warehouseId",home).param("horizonDays","2"),admin))
+                .contains("EXPIRING,false,7.000000");
+        var purchasing = call(get("/api/v1/reports/purchasing").param("warehouseId",home).param("groupBy","WAREHOUSE")
+                .param("includeFinancial","true"),admin,null,200).at("/rows/0");
+        assertThat(purchasing.path("completedOrders").asLong()).isEqualTo(2);
+        assertThat(new BigDecimal(purchasing.at("/postingValue/amount").asText())).isEqualByComparingTo("6000");
+        var sale = call(get("/api/v1/reports/sales").param("warehouseId",home).param("groupBy","LINE")
+                .param("includeFinancial","true"),admin,null,200).at("/rows/0");
+        assertThat(sale.path("posted").decimalValue()).isEqualByComparingTo("20");
+        assertThat(sale.path("outstanding").decimalValue()).isEqualByComparingTo("10");
+        assertThat(sale.path("allocationCapacity").decimalValue()).isZero();
+        assertThat(new BigDecimal(sale.at("/postingValue/amount").asText())).isEqualByComparingTo("1000");
+        var review = call(get("/api/v1/reports/stocktaking").param("sessionId",session).param("groupBy","COORDINATE")
+                .param("includeVariance","true").param("includeCorrections","true"),reviewer,null,200).at("/rows/0");
+        assertThat(review.path("expectedQuantity").decimalValue()).isEqualByComparingTo("80");
+        assertThat(review.path("reviewedVariance").decimalValue()).isEqualByComparingTo("-2");
+        assertThat(review.at("/corrections/completed").asLong()).isOne();
+        assertThat(csv(get(EXPORTS+"stocktaking").param("sessionId",session).param("groupBy","COORDINATE"),blind))
+                .doesNotContain("expectedQuantity","reviewedVariance","completedCorrections");
+        var dashboard = call(get(DASHBOARD).param("warehouseId",home).param("includeFinancial","true").param("horizonDays","2")
+                .param("from",today.toString()).param("to",today.plusDays(1).toString()),admin,null,200);
+        assertThat(dashboard.at("/inventory/value/value/amount").asText()).isEqualTo("4040.000000000000");
+        assertThat(dashboard.at("/sales/partial/value").asLong()).isOne();
+        assertThat(dashboard.at("/purchasing/completedInPeriod/value").asLong()).isEqualTo(2);
+        assertThat(dashboard.at("/expiry/expiring").asLong()).isOne();
+        assertThat(dashboard.at("/trends/buckets/0/movements/TRANSFER_OUT").asLong()).isOne();
+        assertThat(csv(get(EXPORTS+"inventory-valuations").param("warehouseId",home).param("groupBy","WAREHOUSE"),admin))
+                .contains("4040.000000000000");
+        assertThat(csv(get(EXPORTS+"inventory-valuations").param("warehouseId",Long.toString(other)),admin))
+                .contains("750.000000000000");
+        call(get(DASHBOARD).param("warehouseId",Long.toString(other)),blind,null,403);
+        var restricted = call(get(DASHBOARD).param("warehouseId",home).param("includeFinancial","true")
+                .param("from",today.toString()).param("to",today.plusDays(1).toString()),blind,null,200);
+        assertThat(restricted.path("inventory").has("value")).isFalse();
+        assertThat(restricted.at("/trends/buckets/0/movements").has("TRANSFER_OUT")).isFalse();
+        assertThat(inventory()).isEqualTo(economics);
+        assertThat(fingerprints(tables)).isEqualTo(before);
+    }
+
+
+    @Test
+    void phase117OrderWindowPreservesAmountAndPostingCohorts() throws Exception {
+        long home = balanceLocation(valuedBalance());
+        long receipt = prepareReceipt(List.of(line(unit,10,50)),List.of(home),List.of(5));
+        postReceipt(receipt,UUID.randomUUID());
+        long secondReceipt = prepareReceipt(List.of(line(unit,10,75)),List.of(home),List.of(1));
+        String selected = Long.toString(warehouse);
+        String path = "/api/v1/reports/purchasing";
+        var first = call(get(path).param("warehouseId",selected).param("limit","1").param("includeFinancial","true"),
+                admin,null,200);
+        var second = call(get(path).param("warehouseId",selected).param("cursor",first.path("nextCursor").asText())
+                .param("includeFinancial","true"),admin,null,200);
+        assertThat(first.at("/rows/0/partialOrders").asLong()).isOne();
+        assertThat(new BigDecimal(first.at("/rows/0/postingValue/amount").asText())).isEqualByComparingTo("250");
+        assertThat(second.at("/rows/0/partialOrders").asLong()).isZero();
+        assertThat(second.at("/rows/0/evidence").asText()).isEqualTo("VERIFIED");
+        assertThat(csv(get(EXPORTS+"purchasing").param("warehouseId",selected),admin).lines()).hasSize(3);
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var posted = call(get(path).param("warehouseId",selected).param("limit","1").param("dateBasis","POSTED_AT")
+                .param("from",today.toString()).param("to",today.plusDays(1).toString()),admin,null,200);
+        assertThat(posted.path("rows")).hasSize(1);
+        assertThat(posted.at("/rows/0/orderId")).isEqualTo(first.at("/rows/0/orderId"));
+        postReceipt(secondReceipt,UUID.randomUUID());
+        var grouped = call(get(path).param("warehouseId",selected).param("groupBy","WAREHOUSE"),admin,null,200);
+        assertThat(grouped.at("/rows/0/partialOrders").asLong()).isEqualTo(2);
+    }
+
+
+    @Test
+    void phase116DefaultRoleMatrixCoversEveryDetailedDashboardAndExportView() throws Exception {
+        valuedBalance();
+        startFullCount();
+        var roles = List.of("ADMIN","WAREHOUSE_MANAGER","STOREKEEPER","WAREHOUSE_STAFF","ACCOUNTANT","VIEWER");
+        var slugs = List.of("inventory-quantities","inventory-valuations","inventory-movements","purchasing","sales",
+                "warehouses","batches","stocktaking");
+        var detailed = List.of("inventory/quantities","inventory/valuations","inventory/movements","purchasing","sales",
+                "warehouses","batches","stocktaking");
+        var watched = List.of("stock_balances","stock_movements","stock_posting_evidence","stock_reservations",
+                "inventory_valuations","audit_logs","purchase_orders","sales_orders","stock_transfers","stock_adjustments",
+                "stocktaking_sessions","stocktaking_coordinates","stocktaking_variance_reviews","stocktaking_corrections",
+                "stocktaking_closures","stock_transfer_posting_operations","stock_adjustment_posting_operations");
+        var tokens = new ArrayList<String>();
+        for (String role : roles) {
+            long user = account(role);
+            assignReportWarehouse(user,warehouse);
+            tokens.add(login(user));
+        }
+        var before = fingerprints(watched);
+        for (int i=0; i<roles.size(); i++) {
+            String role = roles.get(i);
+            String token = tokens.get(i);
+            boolean reporting = Set.of("ADMIN","WAREHOUSE_MANAGER","ACCOUNTANT").contains(role);
+            call(get(DASHBOARD).param("warehouseId",Long.toString(warehouse)),token,null,reporting ? 200 : 403);
+            for (int route=0; route<slugs.size(); route++) {
+                boolean allowed = reporting && !(route==1 && "WAREHOUSE_MANAGER".equals(role))
+                        && !(route==7 && "ACCOUNTANT".equals(role));
+                var interactive = reportAuditQuery("/api/v1/reports/"+detailed.get(route),slugs.get(route));
+                var download = reportAuditQuery(EXPORTS+slugs.get(route),slugs.get(route));
+                call(interactive,token,null,allowed ? 200 : 403);
+                if (allowed) {
+                    assertThat(csv(download,token)).startsWith("warehouseId,");
+                } else {
+                    mvc.perform(download.header("Authorization","Bearer "+token)).andExpect(status().isForbidden())
+                            .andExpect(header().doesNotExist("Content-Disposition"));
+                }
+            }
+        }
+        assertThat(fingerprints(watched)).isEqualTo(before);
+    }
+
+    @Test
+    void phase116AppliedPermissionAndRoleChangesTakeEffectWithAnExistingBearer() throws Exception {
+        long balance = valuedBalance();
+        String selected = Long.toString(warehouse);
+        long user = account("VIEWER");
+        grant(user,"REPORT_READ","INVENTORY_COST_READ","SALES_ORDER_READ","SALES_PRICE_READ");
+        assignReportWarehouse(user,warehouse);
+        String token = login(user);
+        confirmedOrder(10);
+        assertThat(csv(get(EXPORTS+"sales").param("warehouseId",selected).param("includeFinancial","true"),token))
+                .contains("commercialAmount");
+        assertThat(csv(get(EXPORTS+"inventory-valuations").param("warehouseId",selected),token)).contains("inventoryValue");
+        jdbc.update("""
+                delete from role_permissions rp using roles r,user_roles ur,permissions p
+                where rp.role_id=r.id and ur.role_id=r.id and ur.user_id=?
+                  and rp.permission_id=p.id and p.code in ('INVENTORY_COST_READ','SALES_PRICE_READ')
+                """,user);
+        call(get(EXPORTS+"sales").param("warehouseId",selected).param("includeFinancial","true"),token,null,403);
+        call(get(EXPORTS+"inventory-valuations").param("warehouseId",selected),token,null,403);
+        var dashboard = call(get(DASHBOARD).param("warehouseId",selected).param("includeFinancial","true"),token,null,200);
+        assertThat(dashboard.path("inventory").has("value")).isFalse();
+        assertThat(csv(get(EXPORTS+"sales").param("warehouseId",selected),token)).doesNotContain("commercial");
+        jdbc.update("delete from user_roles where user_id=? and role_id<>(select id from roles where code='VIEWER')",user);
+        call(get(REPORTS+"/quantities").param("warehouseId",selected),token,null,403);
+        call(get(DASHBOARD).param("warehouseId",selected),token,null,403);
+        call(get(EXPORTS+"inventory-quantities").param("warehouseId",selected),token,null,403);
+        assertThat(id("select count(*) from stock_balances where id=?",balance)).isOne();
+    }
+
+    @Test
+    void phase116ConcurrentScopeRevocationKeepsOnlyTheAdmittedSnapshot() throws Exception {
+        valuedBalance();
+        long user = account("WAREHOUSE_MANAGER");
+        assignReportWarehouse(user,warehouse);
+        long other = transferWarehouse();
+        assignReportWarehouse(user,other);
+        String token = login(user);
+        String selected = Long.toString(warehouse);
+        var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactions.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            snapshot.executeWithoutResult(tx -> {
+                try {
+                    String before = csv(get(EXPORTS+"inventory-quantities").param("warehouseId",selected),token);
+                    executor.submit(() -> jdbc.update("delete from user_warehouse_access where user_id=? and warehouse_id=?",
+                            user,warehouse)).get(10,TimeUnit.SECONDS);
+                    assertThat(csv(get(EXPORTS+"inventory-quantities").param("warehouseId",selected),token)).isEqualTo(before);
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
+        }
+        call(get(EXPORTS+"inventory-quantities").param("warehouseId",selected),token,null,403);
+        assertThat(call(get(REPORTS+"/quantities"),token,null,200).path("rows").isEmpty()).isTrue();
+        jdbc.update("update warehouses set status='INACTIVE' where id=?",other);
+        call(get(DASHBOARD).param("warehouseId",Long.toString(other)),token,null,403);
+        jdbc.update("update users set status='INACTIVE' where id=?",user);
+        call(get(DASHBOARD),token,null,401);
+        call(get(EXPORTS+"inventory-quantities"),token,null,401);
+        long stillActive = account("WAREHOUSE_MANAGER");
+        assignReportWarehouse(stillActive,warehouse);
+        String outstandingToken = login(stillActive);
+        call(get(REPORTS+"/quantities"),outstandingToken,null,200);
+        jdbc.update("update refresh_tokens set revoked_at=now() where user_id=? and revoked_at is null",stillActive);
+        call(get(REPORTS+"/quantities"),outstandingToken,null,401);
+        call(get(EXPORTS+"inventory-quantities"),outstandingToken,null,401);
+    }
+
+    @Test
+    void phase116CursorBindsAbsentSkuSeparatelyFromLiteralNullSku() throws Exception {
+        long balance = valuedBalance();
+        long requestedSku = id("insert into products(sku,name,base_unit_id) values ('null','Literal SKU',?) returning id",unit);
+        jdbc.update("insert into stock_balances(warehouse_id,location_id,product_id) values (?,?,?)",
+                warehouse,balanceLocation(balance),requestedSku);
+        String selected = Long.toString(warehouse);
+        var first = call(get(REPORTS+"/quantities").param("warehouseId",selected).param("limit","1"),admin,null,200);
+        String cursor = first.path("nextCursor").asText();
+        assertThat(call(get(REPORTS+"/quantities").param("warehouseId",selected).param("sku","null"),admin,null,200)
+                .at("/rows/0/productId").asLong()).isEqualTo(requestedSku);
+        call(get(REPORTS+"/quantities").param("warehouseId",selected).param("cursor",cursor).param("sku","null"),
+                admin,null,400);
+        call(get(REPORTS+"/quantities").param("warehouseId",selected).param("cursor",cursor+"="),admin,null,400);
+        call(get(REPORTS+"/valuations").param("warehouseId",selected).param("cursor",cursor),admin,null,400);
+        call(get(EXPORTS+"inventory-quantities").param("cursor",cursor),admin,null,400);
+    }
+
+    @Test
+    void phase116PartialReportGrantsHideForeignIdentifiersAndProtectedFilters() throws Exception {
+        long local = balanceLocation(valuedBalance());
+        long foreignWarehouse = transferWarehouse();
+        long foreignLocation = transferLocation(foreignWarehouse);
+        long user = account("VIEWER");
+        grant(user,"REPORT_READ","SALES_ORDER_READ","STOCKTAKING_READ");
+        assignReportWarehouse(user,warehouse);
+        String bearer = login(user);
+        assertThat(call(get(REPORTS+"/quantities").param("locationId",Long.toString(local)),bearer,null,200)
+                .path("rows")).hasSize(1);
+        for (String id : List.of(Long.toString(foreignLocation),Long.toString(Long.MAX_VALUE))) {
+            mvc.perform(get(REPORTS+"/quantities").param("locationId",id).header("Authorization","Bearer "+bearer))
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.message").value("Report location not found"));
+        }
+        call(get(REPORTS+"/quantities").param("warehouseId",Long.toString(foreignWarehouse)),bearer,null,403);
+        call(get("/api/v1/reports/sales").param("dateBasis","POSTED_AT").param("from","2025-01-01")
+                .param("to","2025-01-02"),bearer,null,403);
+        call(get("/api/v1/reports/sales").param("customerId",Long.toString(customer)),bearer,null,403);
+        call(get("/api/v1/reports/purchasing"),bearer,null,403);
+        call(get("/api/v1/reports/stocktaking").param("includeVariance","true"),bearer,null,403);
+        call(get("/api/v1/reports/stocktaking").param("varianceStatus","NONZERO"),bearer,null,400);
+        call(get(REPORTS+"/quantities").param("warehouseId",Long.toString(warehouse),Long.toString(foreignWarehouse)),
+                bearer,null,400);
+        call(get(REPORTS+"/quantities").param("productId","1.0"),bearer,null,400);
+        call(get(REPORTS+"/movements").param("postedFrom","2000-01-02T00:00:00Z")
+                .param("postedBefore","2000-01-01T00:00:00Z"),bearer,null,400);
+        call(get(DASHBOARD).param("from","2000-02-30").param("to","2000-03-01"),bearer,null,400);
+        var dashboard = call(get(DASHBOARD).param("includeFinancial","true").param("includeCorrections","true")
+                .param("from","2000-01-01").param("to","2000-01-02"),bearer,null,200);
+        assertThat(dashboard.path("inventory").has("value")).isFalse();
+        assertThat(dashboard.path("operations").has("corrections")).isFalse();
+        assertThat(dashboard.at("/trends/buckets/0").has("goodsIssues")).isFalse();
+    }
+
+    @Test
+    void phase116FinancialOnlyDiscrepancyDoesNotChangeRedactedRowsOrTrends() throws Exception {
+        long home = balanceLocation(valuedBalance());
+        postPurchaseReceipt(home,5,50000);
+        long movement = id("select id from stock_movements where warehouse_id=? and ref_type='GOODS_RECEIPT'",warehouse);
+        long reader = account("WAREHOUSE_MANAGER");
+        grant(reader,"INVENTORY_COST_READ");
+        assignReportWarehouse(reader,warehouse);
+        String token = login(reader);
+        String selected = Long.toString(warehouse);
+        var now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        java.util.function.Function<String,MockHttpServletRequestBuilder> query = path -> get(path)
+                .param("warehouseId",selected).param("postedFrom",now.minusSeconds(300).toString())
+                .param("postedBefore",now.plusSeconds(30).toString()).param("includeFinancial","true");
+        java.util.function.Supplier<MockHttpServletRequestBuilder> dashboard = () -> get(DASHBOARD)
+                .param("warehouseId",selected).param("from",today.toString()).param("to",today.plusDays(1).toString())
+                .param("includeFinancial","true");
+        var redacted = call(query.apply(REPORTS+"/movements"),token,null,200).path("rows");
+        String export = csv(query.apply(EXPORTS+"inventory-movements"),token);
+        var trend = call(dashboard.get(),token,null,200).at("/trends/buckets/0");
+        assertThat(redacted.get(0).has("valueDelta")).isFalse();
+        assertThat(export).doesNotContain("valueDelta","financialEvidence");
+        assertThat(trend.has("inventoryValueChange")).isFalse();
+        var original = inventory();
+        transactions.executeWithoutResult(tx -> {
+            jdbc.execute("alter table stock_posting_evidence disable trigger stock_posting_evidence_append_only");
+            jdbc.update("update stock_posting_evidence set value_delta=-1 where movement_id=?",movement);
+            try {
+                assertThat(call(query.apply(REPORTS+"/movements"),token,null,200).path("rows")).isEqualTo(redacted);
+                assertThat(csv(query.apply(EXPORTS+"inventory-movements"),token)).isEqualTo(export);
+                assertThat(call(dashboard.get(),token,null,200).at("/trends/buckets/0")).isEqualTo(trend);
+                var permitted = call(query.apply(REPORTS+"/movements"),admin,null,200).at("/rows/0");
+                assertThat(permitted.path("evidence").asText()).isEqualTo("VERIFIED");
+                assertThat(permitted.path("financialEvidence").asText()).isEqualTo("DISCREPANCY");
+                assertThat(permitted.has("valueDelta")).isFalse();
+                assertThat(call(dashboard.get(),admin,null,200).at("/trends/buckets/0/inventoryValueChange/evidence").asText())
+                        .isEqualTo("DISCREPANCY");
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            } finally {
+                tx.setRollbackOnly();
+            }
+        });
+        assertThat(inventory()).isEqualTo(original);
+    }
+
+
+    private MockHttpServletRequestBuilder reportAuditQuery(String path,String slug) {
+        var request = get(path).param("warehouseId",Long.toString(warehouse));
+        if ("batches".equals(slug)) request.param("horizonDays","0");
+        if ("inventory-movements".equals(slug)) {
+            request.param("postedFrom","2000-01-01T00:00:00Z").param("postedBefore","2000-01-02T00:00:00Z");
+        }
+        return request;
+    }
+
+    private void assignReportWarehouse(long user,long scope) {
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",user,scope,user);
+    }
+
+
+    private static final String EXPORTS = "/api/v1/reports/exports/";
+
+    @Test
+    void phase115ExportsAllAdmittedReportsAndReusesCursorOrdering() throws Exception {
+        long balance = valuedBalance();
+        String selected = Long.toString(warehouse);
+        jdbc.update("update inventory_valuations set inventory_value=5000000.000000000001 where warehouse_id=?",warehouse);
+        startFullCount();
+        long another = id("insert into products(sku,name,base_unit_id) values (?, 'Second report SKU', ?) returning id",code(),unit);
+        jdbc.update("insert into stock_balances(warehouse_id,location_id,product_id) values (?,?,?)",
+                warehouse,balanceLocation(balance),another);
+        var quantity = get(EXPORTS+"inventory-quantities").param("warehouseId",selected);
+        String csv = csv(quantity,admin);
+        var first = call(get(REPORTS+"/quantities").param("warehouseId",selected).param("limit","1"),admin,null,200);
+        var second = call(get(REPORTS+"/quantities").param("warehouseId",selected).param("limit","1")
+                .param("cursor",first.path("nextCursor").asText()),admin,null,200);
+        assertThat(csv.lines().skip(1).map(line -> line.split(",")[1]).toList())
+                .containsExactly(first.at("/rows/0/productId").asText(),second.at("/rows/0/productId").asText());
+        assertThat(second.path("nextCursor").isNull()).isTrue();
+        assertThat(csv(get(EXPORTS+"inventory-valuations").param("warehouseId",selected),admin))
+                .contains("5000000.000000000001");
+        assertThat(csv(get(EXPORTS+"inventory-movements").param("warehouseId",selected)
+                .param("postedFrom","2000-01-01T00:00:00Z").param("postedBefore","2000-01-02T00:00:00Z"),admin))
+                .startsWith("warehouseId,productId,baseUnitId");
+        for (String slug : List.of("purchasing","sales","warehouses","stocktaking")) {
+            assertThat(csv(get(EXPORTS+slug).param("warehouseId",selected),admin)).startsWith("warehouseId,");
+        }
+        assertThat(csv(get(EXPORTS+"batches").param("horizonDays","0").param("warehouseId",selected),admin))
+                .startsWith("warehouseId,productId,batchId,");
+        call(get(EXPORTS+"dashboard"),admin,null,404);
+        call(get(EXPORTS+"inventory-quantities").param("warehouseId","1.5"),admin,null,400);
+        call(get(EXPORTS+"inventory-quantities").param("limit","1"),admin,null,400);
+        call(get(EXPORTS+"inventory-quantities").param("cursor",first.path("nextCursor").asText()),admin,null,400);
+        call(get(EXPORTS+"inventory-quantities").param("sort","physical"),admin,null,400);
+        call(get(EXPORTS+"batches").param("horizonDays","0","1"),admin,null,400);
+        call(get(EXPORTS+"sales").param("from","2025-02-29").param("to","2025-03-01"),admin,null,400);
+    }
+
+    @Test
+    void phase115DoesNotExportProtectedColumnsOrOneSidedTransfers() throws Exception {
+        long balance = valuedBalance();
+        long location = balanceLocation(balance);
+        String count = startFullCount();
+        observeCount(countCoordinate(count),admin,0,0);
+        confirmedOrder(12);
+        long other = transferWarehouse();
+        long transfer = confirmedTransfer(warehouse,other,List.of(postingLine(location,transferLocation(other),1)));
+        postTransfer(transfer,UUID.randomUUID(),admin,2,200);
+        long reader = account("VIEWER");
+        grant(reader,"REPORT_READ","WAREHOUSE_READ","INVENTORY_READ","STOCKTAKING_READ","STOCK_TRANSFER_READ","SALES_ORDER_READ");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",reader,warehouse,reader);
+        String token = login(reader);
+        String selected = Long.toString(warehouse);
+        String countId = count.substring(count.lastIndexOf('/')+1);
+        assertThat(csv(get(EXPORTS+"stocktaking").param("sessionId",countId).param("groupBy","COORDINATE"),token))
+                .contains("COUNTED_ZERO,0").doesNotContain("expectedQuantity","Variance","Corrections");
+        call(get(EXPORTS+"stocktaking").param("sessionId",countId).param("includeVariance","true"),token,null,403);
+        call(get(EXPORTS+"stocktaking").param("sessionId",countId).param("includeCorrections","true"),token,null,403);
+        call(get(EXPORTS+"inventory-valuations").param("warehouseId",selected),token,null,403);
+        call(get(EXPORTS+"inventory-quantities").param("warehouseId",Long.toString(other)),token,null,403);
+        assertThat(csv(get(EXPORTS+"sales").param("warehouseId",selected),token)).doesNotContain("commercial","postingValue");
+        call(get(EXPORTS+"sales").param("warehouseId",selected).param("includeFinancial","true"),token,null,403);
+
+        var now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var movement = get(EXPORTS+"inventory-movements").param("warehouseId",selected)
+                .param("postedFrom",now.minusSeconds(300).toString()).param("postedBefore",now.plusSeconds(30).toString());
+        assertThat(csv(movement,token).lines()).hasSize(1);
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",reader,other,reader);
+        grant(reader,"SALES_PRICE_READ");
+        assertThat(csv(movement,token)).contains("TRANSFER_OUT").doesNotContain("TRANSFER_IN","valueDelta");
+        assertThat(csv(get(EXPORTS+"sales").param("warehouseId",selected).param("includeFinancial","true"),token))
+                .contains("commercialAmount").doesNotContain("postingValue");
+    }
+
+    @Test
+    void phase115AllowsExactlyTenThousandRowsAndReturnsNoDownloadOnOverflow() throws Exception {
+        long creator = account("ADMIN");
+        jdbc.update("""
+                insert into stocktaking_sessions(warehouse_id,mode,created_by)
+                select ?,'TARGETED',? from generate_series(1,10000)
+                """,warehouse,creator);
+        String selected = Long.toString(warehouse);
+        var request = get(EXPORTS+"stocktaking").param("warehouseId",selected);
+        var lines = csv(request,admin).lines().toList();
+        assertThat(lines).hasSize(10_001);
+        var jsonFirst = call(get("/api/v1/reports/stocktaking").param("warehouseId",selected).param("limit","100"),admin,null,200);
+        String cursor = jsonFirst.path("nextCursor").asText();
+        var jsonNext = call(get("/api/v1/reports/stocktaking").param("warehouseId",selected).param("limit","100")
+                .param("cursor",cursor),admin,null,200);
+        assertThat(lines.get(101).split(",")[1]).isEqualTo(jsonNext.at("/rows/0/sessionId").asText());
+        jdbc.update("insert into stocktaking_sessions(warehouse_id,mode,created_by) values (?,'TARGETED',?)",warehouse,creator);
+        mvc.perform(request.header("Authorization","Bearer "+admin))
+                .andExpect(status().isPayloadTooLarge()).andExpect(header().doesNotExist("Content-Disposition"))
+                .andExpect(result -> assertThat(result.getResponse().getContentType()).doesNotStartWith("text/csv"));
+    }
+
+    @Test
+    void phase115ExportAndJsonShareOneSnapshotAcrossConcurrentPosting() throws Exception {
+        long home = balanceLocation(valuedBalance());
+        long receipt = prepareReceipt(List.of(line(unit,5,50000)),List.of(home),List.of(5));
+        String selected = Long.toString(warehouse);
+        var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactions.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        String export = EXPORTS+"inventory-valuations";
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            snapshot.executeWithoutResult(tx -> {
+                try {
+                    String before = csv(get(export).param("warehouseId",selected),admin);
+                    executor.submit(() -> postReceipt(receipt,UUID.randomUUID())).get(15,TimeUnit.SECONDS);
+                    String after = csv(get(export).param("warehouseId",selected),admin);
+                    assertThat(after).isEqualTo(before);
+                    var detailed = call(get(REPORTS+"/valuations").param("warehouseId",selected),admin,null,200);
+                    assertThat(after).contains(detailed.at("/rows/0/inventoryValue").asText());
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
+        }
+        assertThat(csv(get(export).param("warehouseId",selected),admin)).contains("5250000.000000000000");
+    }
+
+    private String csv(MockHttpServletRequestBuilder request,String token) throws Exception {
+        var response = mvc.perform(request.header("Authorization","Bearer "+token))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("text/csv;charset=UTF-8"))
+                .andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(header().string("Content-Disposition",org.hamcrest.Matchers.matchesPattern(
+                        "attachment; filename=\"[a-z-]+\\.csv\"")))
+                .andReturn().getResponse();
+        assertThat(response.getContentLength()).isEqualTo(response.getContentAsByteArray().length);
+        return response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+
+    private static final String DASHBOARD = "/api/v1/reports/dashboard";
+
+    @Test
+    void phase114ComparesDashboardToDetailedFactsAndVerifiedPostingTrends() throws Exception {
+        long balance = valuedBalance();
+        long sales = confirmedOrder(60);
+        allocate(sales,firstLine(sales),balance,20,UUID.randomUUID(),200);
+        postPurchaseReceipt(balanceLocation(balance),5,50000);
+        String selected = Long.toString(warehouse);
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var result = call(get(DASHBOARD).param("warehouseId",selected).param("includeFinancial","true")
+                .param("from",today.toString()).param("to",today.plusDays(1).toString()).param("bucket","DAY"),admin,null,200);
+        var inventory = call(get(REPORTS+"/valuations").param("warehouseId",selected)
+                .param("groupBy","WAREHOUSE"),admin,null,200).at("/rows/0");
+        assertThat(result.at("/inventory/value/value/amount")).isEqualTo(inventory.path("inventoryValue"));
+        var stock = call(get(REPORTS+"/quantities").param("warehouseId",selected)
+                .param("groupBy","WAREHOUSE"),admin,null,200).at("/rows/0");
+        assertThat(result.at("/inventory/stockedSkus")).isEqualTo(stock.path("stockedSkuCount"));
+        var po = call(get("/api/v1/reports/purchasing").param("warehouseId",selected)
+                .param("groupBy","WAREHOUSE"),admin,null,200).at("/rows/0");
+        assertThat(result.at("/purchasing/completed")).isEqualTo(po.path("completedOrders"));
+        assertThat(result.at("/purchasing/completedInPeriod/value").asLong()).isOne();
+        assertThat(result.at("/sales/awaitingAllocation/value").asLong()).isOne();
+        assertThat(result.at("/sales/awaitingIssue/value").asLong()).isOne();
+        assertThat(result.at("/trends/buckets/0/goodsReceipts").asLong()).isOne();
+        assertThat(result.at("/trends/buckets/0/completedPurchases").asLong()).isOne();
+        assertThat(result.at("/trends/buckets/0/movements/RECEIPT").asLong()).isOne();
+        assertThat(new BigDecimal(result.at("/trends/buckets/0/inventoryValueChange/value/amount").asText()))
+                .isEqualByComparingTo("250000");
+        jdbc.update("update inventory_valuations set physical_quantity=1 where warehouse_id=?",warehouse);
+        assertThat(call(get(DASHBOARD).param("warehouseId",selected).param("includeFinancial","true"),admin,null,200)
+                .at("/inventory/value/evidence").asText()).isEqualTo("DISCREPANCY");
+    }
+
+    @Test
+    void phase114OmitsUnauthorizedSectionsAndAdmitsTransfersOnlyWithBothScopes() throws Exception {
+        long home = balanceLocation(valuedBalance());
+        String count = startFullCount();
+        observeCount(countCoordinate(count),admin,0,0);
+        long other = transferWarehouse();
+        long target = transferLocation(other);
+        long posted = confirmedTransfer(warehouse,other,List.of(postingLine(home,target,1)));
+        postTransfer(posted,UUID.randomUUID(),admin,2,200);
+        confirmedTransfer(warehouse,other,List.of(postingLine(home,target,1)));
+        long reader = account("VIEWER");
+        grant(reader,"REPORT_READ","WAREHOUSE_READ","INVENTORY_READ","STOCKTAKING_READ","STOCK_TRANSFER_READ");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",reader,warehouse,reader);
+        String token = login(reader);
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var query = get(DASHBOARD).param("warehouseId",Long.toString(warehouse)).param("includeFinancial","true")
+                .param("from",today.toString()).param("to",today.plusDays(1).toString());
+        var blind = call(query,token,null,200);
+        assertThat(blind.has("purchasing")).isFalse();
+        assertThat(blind.has("sales")).isFalse();
+        assertThat(blind.path("inventory").has("value")).isFalse();
+        assertThat(blind.at("/operations/stocktaking/countedZero").asLong()).isOne();
+        assertThat(blind.path("operations").has("corrections")).isFalse();
+        assertThat(blind.at("/operations/transfers/confirmed").asLong()).isZero();
+        assertThat(blind.at("/trends/buckets/0/movements").isEmpty()).isTrue();
+        call(get(DASHBOARD).param("warehouseId",Long.toString(other)),token,null,403);
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",reader,other,reader);
+        var both = call(query,token,null,200);
+        assertThat(both.at("/operations/transfers/confirmed").asLong()).isOne();
+        assertThat(both.at("/trends/buckets/0/movements/TRANSFER_OUT").asLong()).isOne();
+        assertThat(both.at("/trends/buckets/0/movements").has("TRANSFER_IN")).isFalse();
+    }
+
+    @Test
+    void phase114CalendarBoundsAndEmptyEvidenceStayExplicit() throws Exception {
+        String selected = Long.toString(warehouse);
+        var result = call(get(DASHBOARD).param("warehouseId",selected).param("includeFinancial","true")
+                .param("horizonDays","0").param("from","2000-01-30").param("to","2000-03-02").param("bucket","MONTH"),
+                admin,null,200);
+        assertThat(result.at("/trends/buckets")).hasSize(3);
+        assertThat(result.at("/trends/buckets/0/from").asText()).isEqualTo("2000-01-30");
+        assertThat(result.at("/trends/buckets/0/to").asText()).isEqualTo("2000-02-01");
+        assertThat(result.at("/trends/buckets/2/to").asText()).isEqualTo("2000-03-02");
+        assertThat(result.at("/trends/buckets/1/goodsIssues").asLong()).isZero();
+        assertThat(result.at("/expiry/expiring").asLong()).isZero();
+        assertThat(result.at("/sales/fulfillmentCoverage/evidence").asText()).isEqualTo("UNDEFINED");
+        long unassigned = account("VIEWER");
+        grant(unassigned,"REPORT_READ","INVENTORY_READ","SALES_ORDER_READ");
+        var empty = call(get(DASHBOARD).param("from","2000-02-01").param("to","2000-02-02"),login(unassigned),null,200);
+        assertThat(empty.at("/inventory/stockedSkus").asLong()).isZero();
+        assertThat(empty.at("/sales/open").asLong()).isZero();
+        assertThat(empty.at("/trends/buckets/0/salesOrders").asLong()).isZero();
+        call(get(DASHBOARD).param("from","2000-01-01").param("to","2000-04-01"),admin,null,400);
+        call(get(DASHBOARD).param("from","2000-01-31").param("to","2001-01-02").param("bucket","MONTH"),admin,null,400);
+        call(get(DASHBOARD).param("bucket","MONTH"),admin,null,400);
+        long home = location();
+        jdbc.update("insert into stock_balances(warehouse_id,location_id,product_id,quantity_on_hand) values (?,?,?,1)",
+                warehouse,home,product);
+        assertThat(call(get(DASHBOARD).param("warehouseId",selected).param("includeFinancial","true"),admin,null,200)
+                .at("/inventory/value/evidence").asText()).isEqualTo("UNAVAILABLE");
+    }
+
+    @Test
+    void phase114ReadSnapshotKeepsDashboardAndReportConsistentDuringReceiptPosting() throws Exception {
+        long home = balanceLocation(valuedBalance());
+        long receipt = prepareReceipt(List.of(line(unit,5,50000)),List.of(home),List.of(5));
+        var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactions.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        String selected = Long.toString(warehouse);
+        var query = get(DASHBOARD).param("warehouseId",selected).param("includeFinancial","true");
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            snapshot.executeWithoutResult(tx -> {
+                try {
+                    var before = call(query,admin,null,200);
+                    executor.submit(() -> postReceipt(receipt,UUID.randomUUID())).get(15,TimeUnit.SECONDS);
+                    var detailed = call(get(REPORTS+"/valuations").param("warehouseId",selected)
+                            .param("groupBy","WAREHOUSE"),admin,null,200);
+                    var again = call(query,admin,null,200);
+                    assertThat(again.at("/inventory/value/value/amount")).isEqualTo(detailed.at("/rows/0/inventoryValue"));
+                    assertThat(again.at("/inventory/value")).isEqualTo(before.at("/inventory/value"));
+                    assertThat(again.at("/purchasing/completed").asLong()).isZero();
+                } catch (Exception ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
+        }
+        assertThat(call(query,admin,null,200).at("/purchasing/completed").asLong()).isOne();
+    }
+
+
+    @Test
+    void phase113WarehouseAndBatchReportsPreserveScopeUnitsAndExpiryBoundaries() throws Exception {
+        long home = balanceLocation(valuedBalance());
+        long otherUnit = id("insert into units(code,name) values (?, 'Pallet') returning id",code());
+        long tracked = id("insert into products(sku,name,base_unit_id,track_batch) values (?, 'Lot SKU', ?,true) returning id",
+                code(),otherUnit);
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        Long[] batches = new Long[5];
+        java.time.LocalDate[] expiry = {today.minusDays(1),today,today.plusDays(1),null,today};
+        for (int index=0; index<batches.length; index++) {
+            batches[index] = id("insert into batches(product_id,batch_number,expires_on) values (?,?,?) returning id",
+                    tracked,code(),expiry[index]);
+            jdbc.update("insert into stock_balances(warehouse_id,location_id,product_id,batch_id,quantity_on_hand) values (?,?,?,?,?)",
+                    warehouse,home,tracked,batches[index],index==4 ? 0 : 3);
+        }
+        jdbc.update("update products set status='INACTIVE' where id=?",tracked);
+        long unused = location();
+        jdbc.update("update locations set status='INACTIVE' where id=?",unused);
+        String selected = Long.toString(warehouse);
+        String warehouseReport = "/api/v1/reports/warehouses";
+        var summary = call(get(warehouseReport).param("warehouseId",selected),admin,null,200).at("/rows/0");
+        assertThat(summary.path("stockedSkuCount").asLong()).isEqualTo(2);
+        assertThat(summary.path("inactiveLocations").asLong()).isOne();
+        assertThat(summary.has("physical")).isFalse();
+        var products = call(get(warehouseReport).param("warehouseId",selected).param("groupBy","PRODUCT"),admin,null,200);
+        assertThat(products.at("/rows/0/physical").decimalValue()).isEqualByComparingTo("100");
+        assertThat(products.at("/rows/1/baseUnitId").asLong()).isEqualTo(otherUnit);
+        assertThat(products.at("/rows/1/physical").decimalValue()).isEqualByComparingTo("12");
+        assertThat(products.at("/rows/1/productStatus").asText()).isEqualTo("INACTIVE");
+
+        String batchReport = "/api/v1/reports/batches";
+        var listed = call(get(batchReport).param("warehouseId",selected).param("horizonDays","0"),admin,null,200).path("rows");
+        assertThat(listed).hasSize(4);
+        assertThat(listed.get(0).path("expiryStatus").asText()).isEqualTo("EXPIRED");
+        assertThat(listed.get(1).path("expiryStatus").asText()).isEqualTo("EXPIRING");
+        assertThat(listed.get(2).path("expiryStatus").asText()).isEqualTo("OUTSIDE_HORIZON");
+        assertThat(listed.get(3).path("expiryStatus").asText()).isEqualTo("UNDATED");
+        assertThat(listed.get(3).has("expiresOn")).isFalse();
+        var first = call(get(batchReport).param("warehouseId",selected).param("horizonDays","1")
+                .param("expiryStatus","EXPIRING").param("includeZeroStock","true").param("limit","2"),admin,null,200);
+        assertThat(first.at("/rows/1/batchId").asLong()).isEqualTo(batches[2]);
+        var last = call(get(batchReport).param("warehouseId",selected).param("horizonDays","1")
+                .param("expiryStatus","EXPIRING").param("includeZeroStock","true")
+                .param("cursor",first.path("nextCursor").asText()),admin,null,200).at("/rows/0");
+        assertThat(last.path("zeroStock").asBoolean()).isTrue();
+        assertThat(last.path("physical").decimalValue()).isZero();
+        assertThat(last.has("inventoryValue")).isFalse();
+        call(get(batchReport).param("horizonDays","367"),admin,null,400);
+        call(get(batchReport).param("horizonDays","1").param("includeFinancial","true"),admin,null,400);
+        long viewer = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",viewer,warehouse,viewer);
+        call(get(batchReport).param("horizonDays","1").param("warehouseId",Long.toString(transferWarehouse())),
+                login(viewer),null,403);
+    }
+
+    @Test
+    void phase113StocktakingBlindProgressAndReviewerEvidenceHaveIndependentProjections() throws Exception {
+        long home = balanceLocation(valuedBalance());
+        String session = startFullCount();
+        String sessionId = session.substring(session.lastIndexOf('/')+1);
+        String coordinate = countCoordinate(session);
+        long discovered = location();
+        call(post(session + "/coordinates"),admin,Map.of("version",0,"coordinate",
+                Map.of("locationId",discovered,"productId",product),"reason","Omitted coordinate"),200);
+        observeCount(coordinate,admin,1,0);
+        String reviewer = login(account("ADMIN"));
+        call(post(coordinate + "/review"),reviewer,Map.of("version",3),200);
+
+        long viewer = account("VIEWER");
+        grant(viewer,"REPORT_READ","STOCKTAKING_READ");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",viewer,warehouse,viewer);
+        String blind = login(viewer);
+        String report = "/api/v1/reports/stocktaking";
+        var progress = call(get(report).param("sessionId",sessionId),blind,null,200).at("/rows/0");
+        assertThat(progress.at("/progress/countedZero").asLong()).isOne();
+        assertThat(progress.at("/progress/uncounted").asLong()).isOne();
+        assertThat(progress.has("variance")).isFalse();
+        assertThat(progress.has("corrections")).isFalse();
+        var first = call(get(report).param("sessionId",sessionId).param("groupBy","COORDINATE").param("limit","1"),blind,null,200);
+        assertThat(first.at("/rows/0/observationStatus").asText()).isEqualTo("COUNTED_ZERO");
+        assertThat(first.at("/rows/0/observedQuantity").decimalValue()).isZero();
+        assertThat(first.at("/rows/0").has("expectedQuantity")).isFalse();
+        assertThat(first.at("/rows/0").has("previousCoordinateId")).isFalse();
+        var next = call(get(report).param("sessionId",sessionId).param("groupBy","COORDINATE")
+                .param("cursor",first.path("nextCursor").asText()),blind,null,200).at("/rows/0");
+        assertThat(next.path("observationStatus").asText()).isEqualTo("UNCOUNTED");
+        assertThat(next.has("observedQuantity")).isFalse();
+        call(get(report).param("sessionId",sessionId).param("includeVariance","true"),blind,null,403);
+        call(get(report).param("sessionId",sessionId).param("includeCorrections","true"),blind,null,403);
+        call(get(report).param("sessionId",sessionId).param("varianceStatus","ZERO"),blind,null,400);
+        var review = call(get(report).param("sessionId",sessionId).param("groupBy","COORDINATE")
+                .param("includeVariance","true"),reviewer,null,200).at("/rows/0");
+        assertThat(review.path("expectedQuantity").decimalValue()).isEqualByComparingTo("100");
+        assertThat(review.path("reviewedVariance").decimalValue()).isEqualByComparingTo("-100");
+        assertThat(review.path("varianceStatus").asText()).isEqualTo("NONZERO");
+        postPurchaseReceipt(home,1,50000);
+        var stale = call(get(report).param("sessionId",sessionId).param("includeVariance","true"),reviewer,null,200).at("/rows/0");
+        assertThat(stale.at("/variance/staleObservations").asLong()).isOne();
+        assertThat(stale.at("/variance/nonzero").asLong()).isZero();
+        assertThat(call(get(report).param("sessionId",sessionId),blind,null,200).at("/rows/0")).isEqualTo(progress);
+        call(post(coordinate + "/recount"),reviewer,Map.of("version",4,"reason","New stock movement"),200);
+        var recounted = call(get(report).param("sessionId",sessionId).param("groupBy","WAREHOUSE")
+                .param("includeVariance","true"),reviewer,null,200).at("/rows/0");
+        assertThat(recounted.at("/variance/priorAttempts").asLong()).isOne();
+        assertThat(recounted.at("/progress/uncounted").asLong()).isEqualTo(2);
+    }
+
+    @Test
+    void phase113WarehouseReadSnapshotIsStableDuringPosting() throws Exception {
+        long home = balanceLocation(valuedBalance());
+        long receipt = prepareReceipt(List.of(line(unit,5,50000)),List.of(home),List.of(5));
+        var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactions.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        var query = get("/api/v1/reports/warehouses").param("warehouseId",Long.toString(warehouse)).param("groupBy","PRODUCT");
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            snapshot.executeWithoutResult(tx -> {
+                try {
+                    assertThat(call(query,admin,null,200).at("/rows/0/physical").decimalValue()).isEqualByComparingTo("100");
+                    executor.submit(() -> postReceipt(receipt,UUID.randomUUID())).get(15,TimeUnit.SECONDS);
+                    assertThat(call(query,admin,null,200).at("/rows/0/physical").decimalValue()).isEqualByComparingTo("100");
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        }
+        assertThat(call(query,admin,null,200).at("/rows/0/physical").decimalValue()).isEqualByComparingTo("105");
+    }
+
+
+    @Test
+    void phase112SalesSeparatesDemandReservationsAndPostingValue() throws Exception {
+        long balance = valuedBalance();
+        long order = confirmedOrder(60);
+        long line = firstLine(order);
+        String path = "/api/v1/reports/sales";
+        String selected = Long.toString(warehouse);
+        long reservation = allocate(order,line,balance,20,UUID.randomUUID(),200).at("/reservation/id").asLong();
+        var query = get(path).param("warehouseId",selected).param("groupBy","LINE");
+        var reserved = call(query,admin,null,200).at("/rows/0");
+        assertThat(reserved.path("reserved").decimalValue()).isEqualByComparingTo("20");
+        assertThat(reserved.path("allocationCapacity").decimalValue()).isEqualByComparingTo("40");
+        assertThat(reserved.has("commercial")).isFalse();
+        assertThat(reserved.has("postingValue")).isFalse();
+        long maker = account("ADMIN");
+        String token = login(maker);
+        issuePost(approvedIssue(order,maker,token,List.of(reservation),List.of(20)),UUID.randomUUID(),admin,2,200);
+        var partial = call(get(path).param("warehouseId",selected).param("groupBy","LINE")
+                .param("includeFinancial","true"),admin,null,200).at("/rows/0");
+        assertThat(partial.path("evidence").asText()).isEqualTo("VERIFIED");
+        assertThat(partial.path("lineId").asLong()).isEqualTo(line);
+        assertThat(partial.path("posted").decimalValue()).isEqualByComparingTo("20");
+        assertThat(partial.path("outstanding").decimalValue()).isEqualByComparingTo("40");
+        assertThat(new BigDecimal(partial.at("/postingValue/amount").asText())).isEqualByComparingTo("1000000");
+        long second = allocate(order,line,balance,40,UUID.randomUUID(),200).at("/reservation/id").asLong();
+        issuePost(approvedIssue(order,maker,token,List.of(second),List.of(40)),UUID.randomUUID(),admin,2,200);
+        assertThat(call(query,admin,null,200).at("/rows/0/posted").decimalValue()).isEqualByComparingTo("60");
+        var grouped = call(get(path).param("warehouseId",selected).param("groupBy","CUSTOMER"),admin,null,200).at("/rows/0");
+        assertThat(grouped.path("completedOrders").asLong()).isOne();
+        assertThat(grouped.has("ordered")).isFalse();
+    }
+
+    @Test
+    void phase112PurchasingCountsDuplicateProductLinesAndReceiptsOnce() throws Exception {
+        long location = balanceLocation(valuedBalance());
+        long receipt = prepareReceipt(List.of(line(unit,25,12),line(unit,40,15)),List.of(location,location),List.of(25,20));
+        postReceipt(receipt,UUID.randomUUID());
+        String path = "/api/v1/reports/purchasing";
+        String selected = Long.toString(warehouse);
+        var first = call(get(path).param("warehouseId",selected).param("groupBy","LINE").param("limit","1"),admin,null,200);
+        assertThat(first.at("/rows/0/posted").decimalValue()).isEqualByComparingTo("25");
+        String cursor = first.path("nextCursor").asText();
+        var second = call(get(path).param("warehouseId",selected).param("groupBy","LINE").param("cursor",cursor),
+                admin,null,200).at("/rows/0");
+        assertThat(second.path("lineId").asLong()).isNotEqualTo(first.at("/rows/0/lineId").asLong());
+        assertThat(second.path("outstanding").decimalValue()).isEqualByComparingTo("20");
+        var draft = call(post("/api/v1/goods-receipts"),admin,Map.of("purchaseOrderId",second.path("orderId").asLong(),"lines",List.of(
+                Map.of("purchaseOrderLineId",second.path("lineId").asLong(),"locationId",location,
+                        "enteredUnitId",unit,"enteredQuantity",20))),201);
+        long nextReceipt = draft.at("/receipt/id").asLong();
+        call(post("/api/v1/goods-receipts/{id}/submit",nextReceipt),admin,
+                Map.of("version",0,"reviewedPackagingLineIds",List.of()),200);
+        call(post("/api/v1/goods-receipts/{id}/approve",nextReceipt),admin,Map.of("version",1),200);
+        var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactions.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        var query = get(path).param("warehouseId",selected).param("groupBy","ORDER");
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            snapshot.executeWithoutResult(tx -> {
+                try {
+                    assertThat(call(query,admin,null,200).at("/rows/0/partialOrders").asLong()).isOne();
+                    executor.submit(() -> postReceipt(nextReceipt,UUID.randomUUID())).get(15,TimeUnit.SECONDS);
+                    assertThat(call(query,admin,null,200).at("/rows/0/partialOrders").asLong()).isOne();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        }
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var group = call(get(path).param("warehouseId",selected).param("groupBy","SUPPLIER")
+                .param("dateBasis","POSTED_AT").param("from",today.toString()).param("to",today.plusDays(1).toString())
+                .param("includeFinancial","true"),admin,null,200).at("/rows/0");
+        assertThat(group.path("completedOrders").asLong()).isOne();
+        assertThat(new BigDecimal(group.at("/commercial/amount").asText())).isEqualByComparingTo("900");
+        assertThat(new BigDecimal(group.at("/postingValue/amount").asText())).isEqualByComparingTo("900");
+        call(get(path).param("groupBy","ORDER").param("cursor",cursor),admin,null,400);
+    }
+
+    @Test
+    void phase112RejectsIneligibleDatesAndWarehouses() throws Exception {
+        confirmedOrder(20);
+        String path = "/api/v1/reports/sales";
+        long manager = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",manager,warehouse,manager);
+        String scoped = login(manager);
+        call(get(path).param("warehouseId",Long.toString(transferWarehouse())),scoped,null,403);
+        call(get(path).param("includeFinancial","true"),scoped,null,403);
+        call(get(path).param("dateBasis","POSTED_AT"),admin,null,400);
+        call(get(path).param("from","2025-02-29").param("to","2025-03-03"),admin,null,400);
+        call(get(path).param("from","2024-01-01").param("to","2025-01-02"),admin,null,400);
+        assertThat(call(get(path).param("from","2000-01-01").param("to","2000-01-02"),admin,null,200)
+                .path("rows").isEmpty()).isTrue();
+    }
+
+    @Test
+    void phase112PreservesFrozenOrderTermsAndCancelledDemand() throws Exception {
+        long pack = id("insert into units(code,name) values (?, 'Report pack') returning id",code());
+        long conversion = id("""
+                insert into unit_conversions(product_id,from_unit_id,to_unit_id,factor)
+                values (?,?,?,12) returning id
+                """,product,pack,unit);
+        long order = call(post(PATH),admin,Map.of("warehouseId",warehouse,"customerId",customer,"lines",
+                List.of(Map.of("productId",product,"orderUnitId",pack,"quantity",3,"unitPrice",new BigDecimal("0.123456")))),
+                201).at("/order/id").asLong();
+        step(order,"submit",0,200);
+        step(order,"approve",1,200);
+        jdbc.update("update unit_conversions set factor=13,version=version+1 where id=?",conversion);
+        cancel(order,2,admin,200);
+        var row = call(get("/api/v1/reports/sales").param("warehouseId",Long.toString(warehouse))
+                .param("status","CANCELLED").param("groupBy","LINE").param("includeFinancial","true"),
+                admin,null,200).at("/rows/0");
+        assertThat(row.path("baseUnitId").asLong()).isEqualTo(unit);
+        assertThat(row.path("ordered").decimalValue()).isEqualByComparingTo("36");
+        assertThat(row.has("outstanding")).isFalse();
+        assertThat(row.has("allocationCapacity")).isFalse();
+        assertThat(new BigDecimal(row.at("/commercial/amount").asText())).isEqualByComparingTo("0.370368");
+        assertThat(new BigDecimal(row.at("/postingValue/amount").asText())).isZero();
+    }
+
+    @Test
+    void phase111QuantityAndValuationUseScopedAuthoritativeFacts() throws Exception {
+        long balance = valuedBalance();
+        long location = balanceLocation(balance);
+        jdbc.update("update stock_balances set quantity_reserved=7 where id=?",balance);
+        jdbc.update("update inventory_valuations set inventory_value=5000000.000000000001 where warehouse_id=? and product_id=?",warehouse,product);
+        long otherUnit = id("insert into units(code,name) values (?, 'Other') returning id", code());
+        long otherProduct = id("insert into products(sku,name,base_unit_id) values (?, 'Other', ?) returning id",code(),otherUnit);
+        jdbc.update("insert into stock_balances(warehouse_id,location_id,product_id) values (?,?,?)",warehouse,location,otherProduct);
+        String selected = Long.toString(warehouse);
+        var page = call(get(REPORTS+"/quantities").param("warehouseId",selected).param("limit","1"),admin,null,200);
+        assertThat(page.at("/rows/0/available").decimalValue()).isEqualByComparingTo("93");
+        String cursor = page.path("nextCursor").asText();
+        var next = call(get(REPORTS+"/quantities").param("warehouseId",selected).param("cursor",cursor),admin,null,200);
+        assertThat(next.at("/rows/0/baseUnitId").asLong()).isEqualTo(otherUnit);
+        assertThat(next.at("/rows/0/physical").decimalValue()).isZero();
+        call(get(REPORTS+"/quantities").param("cursor",cursor),admin,null,400);
+        var grouped = call(get(REPORTS+"/quantities").param("warehouseId",selected).param("groupBy","WAREHOUSE"),admin,null,200);
+        assertThat(grouped.at("/rows/0/stockedSkuCount").asLong()).isOne();
+        assertThat(grouped.at("/rows/0").has("physical")).isFalse();
+        var values = call(get(REPORTS+"/valuations").param("warehouseId",selected),admin,null,200);
+        assertThat(values.at("/rows/0/inventoryValue").asText()).isEqualTo("5000000.000000000001");
+        assertThat(values.at("/rows/1/evidence").asText()).isEqualTo("ABSENT");
+        assertThat(call(get(REPORTS+"/valuations").param("warehouseId",selected).param("groupBy","WAREHOUSE"),
+                admin,null,200).at("/rows/0").has("inventoryValue")).isFalse();
+        jdbc.update("update inventory_valuations set physical_quantity=99 where warehouse_id=? and product_id=?",warehouse,product);
+        assertThat(call(get(REPORTS+"/valuations").param("warehouseId",selected).param("groupBy","WAREHOUSE"),
+                admin,null,200).at("/rows/0/evidence").asText()).isEqualTo("DISCREPANCY");
+        long manager = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",manager,warehouse,manager);
+        String scoped = login(manager);
+        call(get(REPORTS+"/valuations"),scoped,null,403);
+        call(get(REPORTS+"/quantities").param("warehouseId",Long.toString(transferWarehouse())),scoped,null,403);
+        call(get(REPORTS+"/quantities"),login(account("STOREKEEPER")),null,403);
+    }
+
+    @Test
+    void phase111MovementReportsEnforceDatesTransferAndFinancialBoundaries() throws Exception {
+        long source = location();
+        postPurchaseReceipt(source,100,50000);
+        long other = transferWarehouse();
+        long transfer = confirmedTransfer(warehouse,other,List.of(postingLine(source,transferLocation(other),2)));
+        postTransfer(transfer,UUID.randomUUID(),admin,2,200);
+        long legacy = id("""
+                insert into stock_movements(warehouse_id,location_id,product_id,posting_key,ref_type,ref_id,
+                    ref_line_id,movement_type,quantity,unit_cost,created_by,created_at)
+                select ?,?,?,?,'GOODS_ISSUE',9223372036854775806,1,'ISSUE',-1,1,id,'2001-01-01T00:00:00Z'
+                from users order by id limit 1 returning id
+                """,warehouse,source,product,code());
+        long manager = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",manager,warehouse,manager);
+        String scoped = login(manager);
+        var now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        String from = now.minusSeconds(86400).toString();
+        String until = now.plusSeconds(600).toString();
+        String pr = Long.toString(product);
+        var restricted = call(get(REPORTS+"/movements").param("postedFrom",from).param("postedBefore",until)
+                .param("productId",pr),scoped,null,200);
+        assertThat(restricted.path("rows").size()).isOne();
+        assertThat(restricted.at("/rows/0").has("valueDelta")).isFalse();
+        call(get(REPORTS+"/movements").param("postedFrom",from).param("postedBefore",until)
+                .param("includeFinancial","true"),scoped,null,403);
+        var full = call(get(REPORTS+"/movements").param("postedFrom",from).param("postedBefore",until)
+                .param("productId",pr).param("includeFinancial","true"),admin,null,200);
+        assertThat(full.path("rows").size()).isEqualTo(3);
+        assertThat(full.at("/rows/0").has("valueDelta")).isTrue();
+        var old = call(get(REPORTS+"/movements").param("postedFrom","2001-01-01T00:00:00Z")
+                .param("postedBefore","2001-04-01T00:00:00Z").param("productId",pr),admin,null,200);
+        assertThat(old.at("/rows/0/movementId").asLong()).isEqualTo(legacy);
+        assertThat(old.at("/rows/0/evidence").asText()).isEqualTo("UNSUPPORTED");
+        assertThat(old.at("/rows/0").has("baseUnitId")).isFalse();
+        assertThat(call(get(REPORTS+"/movements").param("postedFrom","2000-12-31T00:00:00Z")
+                .param("postedBefore","2001-01-01T00:00:00Z").param("productId",pr),admin,null,200).path("rows").size()).isZero();
+        call(get(REPORTS+"/movements").param("postedFrom","2001-01-01T00:00:00Z")
+                .param("postedBefore","2001-04-01T00:00:00.000001Z"),admin,null,400);
+    }
+
+    @Test
+    void phase111ReportSnapshotRemainsConsistentDuringReceiptPosting() throws Exception {
+        long source = location();
+        postPurchaseReceipt(source,100,50000);
+        long receipt = prepareReceipt(List.of(line(unit,5,50000)),List.of(source),List.of(5));
+        var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactions.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        String selected = Long.toString(warehouse);
+        try(var executor = Executors.newSingleThreadExecutor()){
+            snapshot.executeWithoutResult(tx -> {
+                try {
+                    var before = call(get(REPORTS+"/quantities").param("warehouseId",selected),admin,null,200);
+                    executor.submit(() -> postReceipt(receipt,UUID.randomUUID())).get(15,TimeUnit.SECONDS);
+                    var during = call(get(REPORTS+"/valuations").param("warehouseId",selected),admin,null,200);
+                    assertThat(during.at("/rows/0/physical").decimalValue()).isEqualByComparingTo(before.at("/rows/0/physical").decimalValue());
+                } catch(Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        }
+        assertThat(call(get(REPORTS+"/quantities").param("warehouseId",selected),admin,null,200)
+                .at("/rows/0/physical").decimalValue()).isEqualByComparingTo("105");
+    }
+    @Test
+    void phase111SeparatesHistoricalUnitsAndProbesScopedMovementPlan() throws Exception {
+        long loc = location();
+        long historicalUnit = id("insert into units(code,name) values (?, 'Historical') returning id",code());
+        long owner = account("ADMIN");
+        long unrelated = id("insert into products(sku,name,base_unit_id) values (?, 'Other', ?) returning id",code(),unit);
+        jdbc.update("insert into inventory_valuation_currency(currency) values ('VND') on conflict do nothing");
+        String fixture = code();
+        jdbc.update("""
+                insert into stock_movements(warehouse_id,location_id,product_id,posting_key,ref_type,ref_id,
+                    ref_line_id,movement_type,quantity,unit_cost,created_by,created_at)
+                select ?,?,?,?||n,'GOODS_ISSUE',9223372036854775805,n,'ISSUE',-1,1,?,'2002-01-01T00:00:00Z'
+                from generate_series(1,2) n
+                """,warehouse,loc,product,fixture,owner);
+        jdbc.update("""
+                insert into stock_posting_evidence(movement_id,original_quantity,original_unit_id,base_unit_id,
+                    factor,direction,currency,value_delta)
+                select id,1,case when ref_line_id=1 then ? else ? end,
+                    case when ref_line_id=1 then ? else ? end,1,'IDENTITY','VND',-1
+                from stock_movements where posting_key like ?
+                """,unit,historicalUnit,unit,historicalUnit,fixture+"%");
+        jdbc.update("""
+                insert into stock_movements(warehouse_id,location_id,product_id,posting_key,ref_type,ref_id,
+                    ref_line_id,movement_type,quantity,unit_cost,created_by,created_at)
+                select ?,?,?,?||n,'GOODS_ISSUE',9223372036854775804,n,'ISSUE',-1,1,?,'2002-01-01T00:00:00Z'
+                from generate_series(1,3000) n
+                """,warehouse,loc,unrelated,code(),owner);
+        var page = call(get(REPORTS+"/movements").param("groupBy","PRODUCT").param("productId",Long.toString(product))
+                .param("postedFrom","2002-01-01T00:00:00Z").param("postedBefore","2002-01-02T00:00:00Z"),admin,null,200);
+        assertThat(page.path("rows").size()).isEqualTo(2);
+        assertThat(page.at("/rows/0/baseUnitId").asLong()).isEqualTo(unit);
+        assertThat(page.at("/rows/1/baseUnitId").asLong()).isEqualTo(historicalUnit);
+        assertThat(page.at("/rows/1/signedQuantity").decimalValue()).isEqualByComparingTo("-1");
+        jdbc.execute("ANALYZE stock_movements");
+        var plan = json.readTree(jdbc.queryForObject("""
+                EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+                SELECT m.id,e.base_unit_id FROM stock_movements m
+                LEFT JOIN stock_posting_evidence e ON e.movement_id=m.id
+                WHERE m.warehouse_id=? AND m.product_id=?
+                  AND m.created_at>=timestamptz '2002-01-01T00:00:00Z'
+                  AND m.created_at<timestamptz '2002-01-02T00:00:00Z'
+                """,String.class,warehouse,product)).get(0);
+        var indexes = new ArrayList<String>();
+        collectPlanIndexes(plan.path("Plan"),indexes);
+        assertThat(plan.at("/Plan/Actual Rows").asInt()).isEqualTo(2);
+        assertThat(indexes).isNotEmpty();
+        System.out.printf(java.util.Locale.ROOT,"PHASE111 scoped movement fact probe rows=2 unrelated=3000 execution_ms=%.3f indexes=%s%n",
+                plan.path("Execution Time").asDouble(),indexes);
+    }
     private static final String ADJUSTMENTS = "/api/v1/stock-adjustments";
 
     @Test
@@ -4162,6 +5230,13 @@ class SalesOrderIntegrationTests {
         assertThat(legacy.path("reconciliationStatus").asText()).isEqualTo("UNSUPPORTED_LEGACY");
         assertThat(legacy.path("fulfillmentState").asText()).isEqualTo("INDETERMINATE");
         assertThat(legacy.at("/lines/0/issuedBaseQuantity").isNull()).isTrue();
+        var report = call(get("/api/v1/reports/sales").param("warehouseId",Long.toString(warehouse))
+                .param("groupBy","LINE").param("includeFinancial","true"),admin,null,200).at("/rows/0");
+        assertThat(report.path("evidence").asText()).isEqualTo("UNSUPPORTED");
+        assertThat(report.has("posted")).isFalse();
+        assertThat(report.has("outstanding")).isFalse();
+        assertThat(report.at("/postingValue/evidence").asText()).isEqualTo("UNSUPPORTED");
+        assertThat(report.path("postingValue").has("amount")).isFalse();
         assertThat(legacy.at("/lines/0/remainingAllocationCapacity").isNull()).isTrue();
         assertThat(legacy.at("/lines/0/issueCost/financialEvidenceStatus").asText()).isEqualTo("UNSUPPORTED_LEGACY");
 

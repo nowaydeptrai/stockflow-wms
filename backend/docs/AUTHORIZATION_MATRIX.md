@@ -197,3 +197,66 @@ Count investigation requires STOCKTAKING_READ and active warehouse scope. STOCKT
 Operational audit requires AUDIT_READ plus the corresponding entity read grant and every active warehouse scope. The audit query returns only allowlisted metadata and resolves ownership from entity rows. [Operational audit API](OPERATIONAL_AUDIT_API.md)
 
 The final Task 10 suite uses the existing count, adjustment, Inventory, warehouse, and audit grants. It exercises blind count entry, independent review, correction and posting replay, and only exposes authorized investigation and audit projections. [Task 10 acceptance](TASK10_FINAL_ACCEPTANCE_REPORT.md)
+
+### Inventory reports
+
+Phase 11.1 requires REPORT_READ and INVENTORY_READ for all three reporting routes. Inventory valuation and opt-in ledger amounts additionally require INVENTORY_COST_READ. Existing source read gates apply to document references and source-derived values. Purchase values additionally require PURCHASE_COST_READ. Transfer facts require STOCK_TRANSFER_READ and both active warehouse scopes. Explicit dimension selectors require their corresponding read grants. Roles and permissions remain unchanged. [Reporting API](REPORTING_API_DESIGN.md)
+
+### Phase 11.2 order reporting
+
+| Projection | Required effective permissions in addition to active order-warehouse scope |
+| --- | --- |
+| Purchasing | `REPORT_READ`, `PURCHASE_ORDER_READ` |
+| Sales | `REPORT_READ`, `SALES_ORDER_READ` |
+| Selectors and line rows | `WAREHOUSE_READ` for an explicit warehouse, `SUPPLIER_READ` or `CUSTOMER_READ` for partner selection/grouping, `PRODUCT_READ` for product selection or line rows |
+| Verified posting-date filter | `GOODS_RECEIPT_READ` or `GOODS_ISSUE_READ` as applicable |
+| Purchase commercial and receipt acquisition | `PURCHASE_COST_READ`; receipt acquisition also requires `GOODS_RECEIPT_READ` |
+| Sales commercial and issue valuation | `SALES_PRICE_READ` for commercial. Issue valuation requires `GOODS_ISSUE_READ`, `INVENTORY_READ`, and `INVENTORY_COST_READ`. |
+
+The reports expose no source document or reservation IDs. Warehouse admission precedes filtering and aggregation. Existing operational trace grants remain in effect and the seeded registry is unchanged.
+
+### Phase 11.3 operational reporting
+
+All routes require current `REPORT_READ` and active warehouse scope. An explicit `warehouseId` also requires `WAREHOUSE_READ`.
+
+| Projection | Additional effective permissions |
+| --- | --- |
+| Warehouse distribution | `WAREHOUSE_READ` and `INVENTORY_READ`. Location counts require `LOCATION_READ`; product filtering and product rows require `PRODUCT_READ`. |
+| Batch expiry | `BATCH_READ` and `INVENTORY_READ`. Explicit product selection requires `PRODUCT_READ`. |
+| Blind stocktaking progress | `STOCKTAKING_READ`. Expected quantities, reviewer freshness and variance fields, prior attempts, and correction-derived indicators are omitted by default. |
+| Variance and correction status | `STOCKTAKING_REVIEW` for either opt-in. `STOCK_ADJUSTMENT_READ` also applies to correction reporting. Existing Investigation and Inventory reconciliation routes retain their independent link and financial gates. |
+
+No permission definitions or seeded grants were added.
+
+### Phase 11.4 dashboard
+
+| Section or field | Effective authorization in addition to `REPORT_READ` and active warehouse scope |
+| --- | --- |
+| Inventory and expiry | `INVENTORY_READ` for stock counts and movement trends, `WAREHOUSE_READ` for active warehouse count or explicit warehouse selection, `BATCH_READ` for expiry |
+| Exact valuation and value-change trends | `INVENTORY_COST_READ` and opt-in. Trend value follows the detailed Inventory movement source grants, including `PURCHASE_COST_READ` for purchasing evidence. |
+| Purchasing and sales | `PURCHASE_ORDER_READ` or `SALES_ORDER_READ` respectively. Posted receipt or issue counts and completed-date metrics additionally require `GOODS_RECEIPT_READ` or `GOODS_ISSUE_READ` respectively. |
+| Operational queues | `STOCK_TRANSFER_READ` plus both active warehouse scopes for Transfers; `STOCK_ADJUSTMENT_READ` for Adjustments; `STOCKTAKING_READ` for blind progress. Opt-in correction counts also require `STOCKTAKING_REVIEW` and `STOCK_ADJUSTMENT_READ`. |
+
+Scope filters are applied to source populations before aggregation. An explicit inaccessible warehouse is denied. Blind progress has no expected, compared, stale, variance or correction-linked fields. The dashboard adds no permissions or role grants.
+
+### Phase 11.5 CSV exports
+
+`GET /api/v1/reports/exports/{report}` requires the same current `REPORT_READ`, domain grants, selectors, active warehouse scope and financial or reviewer gates as its detailed JSON report. The allowlist covers the eight flat reporting projections. Both-end transfer scope applies before movement rows enter sort, pagination or export. A blind count export omits expected quantities, review status, variance, recount references, and correction fields unless explicitly authorized. Order and movement monetary column groups require admitted financial fields. Fixed filenames, denied responses, and empty CSV metadata carry no restricted source or warehouse facts. The registry and default role grants are unchanged.
+
+### Phase 11.6 route audit
+
+The six-role HTTP matrix uses active warehouse assignments for scoped accounts and global active scope for ADMIN. Each CSV variant follows the matching detailed projection's default-role outcome.
+
+| JSON route or CSV variant | ADMIN | WAREHOUSE_MANAGER | STOREKEEPER | WAREHOUSE_STAFF | ACCOUNTANT | VIEWER |
+| --- | --- | --- | --- | --- | --- | --- |
+| Inventory quantities and movements | Admit | Admit | Deny | Deny | Admit | Deny |
+| Inventory valuations | Admit | Deny | Deny | Deny | Admit | Deny |
+| Purchasing and Sales | Admit | Admit | Deny | Deny | Admit | Deny |
+| Warehouses and batches | Admit | Admit | Deny | Deny | Admit | Deny |
+| Stocktaking | Admit | Admit | Deny | Deny | Deny | Deny |
+| Dashboard | Authorized sections | Authorized sections | Deny | Deny | Authorized sections | Deny |
+
+Admitted rows still require the selector and projection grants documented above. Partial-grant tests cover receipt and issue date evidence, partner selectors, independent financial projections, blind count exports and the reviewer boundary. Current grants and warehouse assignments are re-evaluated on new requests. [Reporting security audit](REPORTING_SECURITY_AUDIT.md)
+### Phase 11.8 release acceptance
+
+The integrated isolated journey confirms independent reviewer variance, blind CSV omission and same-snapshot report reads. A one-warehouse caller cannot include a cross-warehouse transfer leg in Dashboard trends or select its foreign destination. The six-role and partial-grant audit remains the source for route admissions and revocation coverage. [Final acceptance](TASK11_FINAL_ACCEPTANCE_REPORT.md)

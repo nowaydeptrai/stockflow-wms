@@ -1,10 +1,10 @@
 # StockFlow WMS
 
-![Version](https://img.shields.io/badge/version-v0.10.0-blue)
+![Version](https://img.shields.io/badge/version-v0.11.0-blue)
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-Backend-brightgreen)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)
-![Tests](https://img.shields.io/badge/tests-408%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-437%20passed-brightgreen)
 ![Status](https://img.shields.io/badge/status-In%20Development-yellow)
 
 ## Overview
@@ -139,25 +139,15 @@ flowchart TD
     Audit --> DB
 ```
 
-## Current Release
+## Current release
 
-**v0.9.0** is the accepted Stock Transfer and Adjustment backend release.
+**v0.11.0 — End Business Backend** completes Task 11 with 437 passing tests, 134 business endpoints, 154 v1 handlers, 42 Flyway migrations, 48 application tables, six roles and 76 permissions.
 
-| Metric | Result |
-|---|---:|
-| Automated Tests | 390 |
-| Business API Endpoints | 111 |
-| v1 API Handlers | 131 |
-| Task 9 Routes | 18 |
-| Application Tables | 43 |
-| Flyway Migrations | 40 |
-| System Roles | 6 |
-| Permissions | 72 |
-| Test Failures | 0 |
-| Test Errors | 0 |
-| Skipped Tests | 0 |
+## Reporting and Dashboard
 
-Newman passed all 18 Task 9 routes and two exact posting replays on disposable PostgreSQL. Authenticated run `P99-450875951548` verified the tested artifact and preserved the persistent evidence. [Acceptance report](backend/docs/TASK9_FINAL_ACCEPTANCE_REPORT.md) · [Performance report](backend/docs/TASK9_PERFORMANCE_REPORT.md) · [Release manifest](backend/docs/TASK9_RELEASE_MANIFEST.md)
+Task 11 adds scoped Inventory and valuation reporting, Purchasing and Sales fulfillment, warehouse and expiry summaries, blind and reviewer Stocktaking views, Dashboard trends, and eight bounded CSV exports. The release retains Flyway V42 and the existing permission registry. [Reporting API](backend/docs/REPORTING_API_DESIGN.md) · [Acceptance](backend/docs/TASK11_FINAL_ACCEPTANCE_REPORT.md) · [Performance](backend/docs/TASK11_PERFORMANCE_REPORT.md) · [Release manifest](backend/docs/TASK11_RELEASE_MANIFEST.md)
+
+The complete Newman suite passed 24 requests and 24 assertions. Broad Dashboard measured 5.00 s median and 5.18 s P95 in the isolated benchmark. Narrow Purchasing increased from 23 to 26 ms. Production hardening and capacity validation remain roadmap work.
 
 ## Inventory Integrity
 
@@ -305,6 +295,7 @@ Public production deployment requires additional infrastructure and security har
 - [x] Sales Order and Goods Issue
 - [x] Stock Transfer and Adjustment
 - [x] Operational Completion
+- [x] Reporting and Dashboard
 
 ## Release History
 
@@ -318,6 +309,7 @@ Public production deployment requires additional infrastructure and security har
 | v0.8.0 | Sales Order and Goods Issue | Released |
 | v0.9.0 | Stock Transfer and Adjustment | Released |
 | v0.10.0 | Operational Completion | Released |
+| v0.11.0 | End Business Backend | Released |
 
 v0.10.0 passed final Task 10 acceptance with 408 tests, 124 business endpoints, 144 v1 handlers, Flyway V42, 48 application tables, six roles, and 76 permissions. The complete 19-request Newman run and authenticated verification P104-F623EE63FC58 passed. [Final acceptance](backend/docs/TASK10_FINAL_ACCEPTANCE_REPORT.md) · [Performance](backend/docs/TASK10_PERFORMANCE_REPORT.md) · [Release manifest](backend/docs/TASK10_RELEASE_MANIFEST.md)
 

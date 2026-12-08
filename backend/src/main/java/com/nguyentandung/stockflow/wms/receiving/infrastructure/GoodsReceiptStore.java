@@ -249,6 +249,20 @@ public class GoodsReceiptStore {
             )
             """;
 
+    /** Correlated evidence for reporting cohorts whose scoped purchase header is aliased as o. */
+    public static String reportingHistory() {
+        return HISTORY.replace(":order", "o.id").replace(":requireOperation", "true")
+                .replace("SELECT id FROM goods_receipts WHERE purchase_order_id=o.id",
+                        "SELECT id FROM goods_receipts WHERE purchase_order_id=o.id AND warehouse_id=o.warehouse_id")
+                .replace("SELECT goods_receipt_id FROM goods_receipt_items WHERE purchase_order_id=o.id",
+                        "SELECT goods_receipt_id FROM goods_receipt_items WHERE purchase_order_id=o.id AND warehouse_id=o.warehouse_id")
+                .replace("OR r.supplier_id <> po.supplier_id", "OR p.product_id IS DISTINCT FROM i.product_id OR p.base_unit_id IS DISTINCT FROM i.base_unit_id OR r.supplier_id <> po.supplier_id")
+                .replace("WHERE m.ref_type='GOODS_RECEIPT'", "WHERE m.ref_type='GOODS_RECEIPT' AND m.warehouse_id=o.warehouse_id")
+                .replace("JOIN goods_receipts r ON r.id=l.id", "JOIN goods_receipts r ON r.id=l.id AND r.warehouse_id=o.warehouse_id")
+                .replace("LEFT JOIN goods_receipt_items i ON i.goods_receipt_id=r.id",
+                        "LEFT JOIN goods_receipt_items i ON i.goods_receipt_id=r.id AND i.warehouse_id=o.warehouse_id")
+                .replace("ref_id=o.id AND movement_type='RECEIPT'", "ref_id=o.id AND movement_type='RECEIPT' AND warehouse_id=o.warehouse_id");
+    }
     public record Reconciled(Long source, BigDecimal received, long quantityProblems, long legacy,
                              BigDecimal verifiedValue, long financialProblems) {}
 

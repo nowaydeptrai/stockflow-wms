@@ -1,0 +1,620 @@
+{
+  "info": {
+    "name": "StockFlow Task 11",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "The complete Task 11 read-only acceptance suite contains 24 requests across the seven phase folders. Phase 118 runs the entire collection with a dedicated authenticated session and verifies its revocation."
+  },
+  "item": [
+    {
+      "name": "Phase 111 reporting probes",
+      "item": [
+        {
+          "name": "Inventory quantities",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/inventory/quantities?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 reporting page\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.rows).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inventory valuations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/inventory/valuations?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 reporting page\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.rows).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Historical movements",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/inventory/movements?postedFrom=2001-01-01T00%3A00%3A00Z&postedBefore=2001-01-02T00%3A00%3A00Z&limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 reporting page\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.rows).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 112 order reporting probes",
+      "item": [
+        {
+          "name": "Purchasing orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/purchasing?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 and redacted order page\", () => { pm.response.to.have.status(200); const rows = pm.response.json().data.rows; pm.expect(rows).to.be.an(\"array\"); rows.forEach(row => { pm.expect(row).not.to.have.property(\"commercial\"); pm.expect(row).not.to.have.property(\"postingValue\"); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sales orders",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/sales?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 and redacted order page\", () => { pm.response.to.have.status(200); const rows = pm.response.json().data.rows; pm.expect(rows).to.be.an(\"array\"); rows.forEach(row => { pm.expect(row).not.to.have.property(\"commercial\"); pm.expect(row).not.to.have.property(\"postingValue\"); }); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 113 operational reporting probes",
+      "item": [
+        {
+          "name": "Warehouse distribution",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/warehouses?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 reporting page\", () => { pm.response.to.have.status(200); const rows = pm.response.json().data.rows; pm.expect(rows).to.be.an(\"array\"); rows.forEach(row => { pm.expect(row).not.to.have.property(\"variance\"); pm.expect(row).not.to.have.property(\"corrections\"); pm.expect(row).not.to.have.property(\"inventoryValue\"); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Batch expiry",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/batches?horizonDays=0&limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 reporting page\", () => { pm.response.to.have.status(200); const rows = pm.response.json().data.rows; pm.expect(rows).to.be.an(\"array\"); rows.forEach(row => { pm.expect(row).not.to.have.property(\"variance\"); pm.expect(row).not.to.have.property(\"corrections\"); pm.expect(row).not.to.have.property(\"inventoryValue\"); }); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Blind stocktaking progress",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/stocktaking?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 reporting page\", () => { pm.response.to.have.status(200); const rows = pm.response.json().data.rows; pm.expect(rows).to.be.an(\"array\"); rows.forEach(row => { pm.expect(row).not.to.have.property(\"variance\"); pm.expect(row).not.to.have.property(\"corrections\"); pm.expect(row).not.to.have.property(\"inventoryValue\"); }); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 114 dashboard probe",
+      "item": [
+        {
+          "name": "Dashboard with empty historical trend window",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/dashboard?from=2000-01-01&to=2000-01-02&bucket=DAY&horizonDays=0"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Dashboard is scoped and financial data is opt-in\", () => { pm.response.to.have.status(200); const d = pm.response.json().data; pm.expect(d.trends.buckets).to.have.lengthOf(1); pm.expect(d.inventory).not.to.have.property(\"value\"); pm.expect(d.trends.buckets[0]).not.to.have.property(\"inventoryValueChange\"); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 115 CSV export probes",
+      "item": [
+        {
+          "name": "CSV inventory-quantities",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/inventory-quantities"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 with safe CSV headers\", () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^text\\/csv/i); pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.eql('attachment; filename=\"inventory-quantities.csv\"'); pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); pm.expect(pm.response.text()).to.match(/^warehouseId,/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV inventory-valuations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/inventory-valuations"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 with safe CSV headers\", () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^text\\/csv/i); pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.eql('attachment; filename=\"inventory-valuations.csv\"'); pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); pm.expect(pm.response.text()).to.match(/^warehouseId,/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV inventory-movements",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/inventory-movements?postedFrom=2000-01-01T00%3A00%3A00Z&postedBefore=2000-01-02T00%3A00%3A00Z"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 with safe CSV headers\", () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^text\\/csv/i); pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.eql('attachment; filename=\"inventory-movements.csv\"'); pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); pm.expect(pm.response.text()).to.match(/^warehouseId,/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV purchasing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/purchasing"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 with safe CSV headers\", () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^text\\/csv/i); pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.eql('attachment; filename=\"purchasing.csv\"'); pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); pm.expect(pm.response.text()).to.match(/^warehouseId,/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV sales",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/sales"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 with safe CSV headers\", () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^text\\/csv/i); pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.eql('attachment; filename=\"sales.csv\"'); pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); pm.expect(pm.response.text()).to.match(/^warehouseId,/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV warehouses",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/warehouses"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 with safe CSV headers\", () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^text\\/csv/i); pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.eql('attachment; filename=\"warehouses.csv\"'); pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); pm.expect(pm.response.text()).to.match(/^warehouseId,/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV batches",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/batches?horizonDays=0"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 with safe CSV headers\", () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^text\\/csv/i); pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.eql('attachment; filename=\"batches.csv\"'); pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); pm.expect(pm.response.text()).to.match(/^warehouseId,/); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CSV stocktaking",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/stocktaking"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200 with safe CSV headers\", () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^text\\/csv/i); pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.eql('attachment; filename=\"stocktaking.csv\"'); pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); pm.expect(pm.response.text()).to.match(/^warehouseId,/); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 116 reporting security probes",
+      "item": [
+        {
+          "name": "Reject an ambiguous warehouse selector",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/inventory/quantities?warehouseId=1&warehouseId=2"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Reject an ambiguous warehouse selector\", () => { pm.response.to.have.status(400); pm.expect(pm.response.json().success).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Blind stocktaking CSV omits protected headers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/stocktaking?groupBy=COORDINATE"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Blind stocktaking CSV omits protected headers\", () => { pm.response.to.have.status(200); const title = pm.response.text().split('\\r\\n')[0]; pm.expect(title).to.include('observedQuantity'); ['expectedQuantity','reviewedVariance','previousCoordinateId','pendingCorrections'].forEach(field => pm.expect(title).not.to.include(field)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard default omits money and corrections",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/dashboard?from=2000-01-01&to=2000-01-02"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Dashboard default omits money and corrections\", () => { pm.response.to.have.status(200); const d = pm.response.json().data; pm.expect(d.inventory).not.to.have.property('value'); pm.expect(d.operations).not.to.have.property('corrections'); pm.expect(d.trends.buckets[0]).not.to.have.property('inventoryValueChange'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 117 reporting semantics probes",
+      "item": [
+        {
+          "name": "Bounded Purchasing page",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/purchasing?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Bounded Purchasing page\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.rows.length).to.be.at.most(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bounded Sales page",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/sales?limit=1"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Bounded Sales page\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.rows.length).to.be.at.most(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dashboard trend remains bounded",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/dashboard?from=2000-01-01&to=2000-01-03"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Dashboard trend remains bounded\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.trends.buckets.length).to.eql(2); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sales CSV retains fixed metadata",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/exports/sales"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Sales CSV retains fixed metadata\", () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get(\"Content-Type\")).to.match(/^text\\/csv/i); pm.expect(pm.response.headers.get(\"Cache-Control\")).to.eql(\"no-store\"); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

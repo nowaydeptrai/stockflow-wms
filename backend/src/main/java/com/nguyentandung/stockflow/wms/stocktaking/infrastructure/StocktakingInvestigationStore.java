@@ -83,6 +83,13 @@ public class StocktakingInvestigationStore {
             LEFT JOIN stock_adjustments previous ON previous.id=prior.adjustment_id
             WHERE c.session_id=:session
             """;
+    /** Correlated correction evidence for a warehouse-scoped report session aliased as q. */
+    public static String reportingCorrections() {
+        return CORRECTIONS.replace(":session", "q.id").replace(":closed", "q.status")
+                .replace("WHERE c.session_id=q.id", "WHERE c.session_id=q.id AND c.warehouse_id=q.warehouse_id"
+                        + " AND a.warehouse_id=q.warehouse_id AND i.warehouse_id=q.warehouse_id");
+    }
+
     private final JdbcClient jdbc;
 
     public StocktakingInvestigationStore(JdbcClient jdbc) {

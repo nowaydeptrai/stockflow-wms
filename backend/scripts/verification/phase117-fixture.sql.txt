@@ -1,0 +1,109 @@
+\set ON_ERROR_STOP on
+BEGIN;
+CREATE TEMP TABLE b_owner AS SELECT id FROM users WHERE username = 'reportbench';
+CREATE TEMP TABLE b_warehouse AS
+WITH added AS (
+    INSERT INTO warehouses(code,name)
+    SELECT 'P117-W-' || i,'Phase 117 warehouse ' || i FROM generate_series(1,12) i
+    RETURNING id,code
+)
+SELECT id,split_part(code,'-',3)::int AS n FROM added;
+
+CREATE TEMP TABLE b_location AS
+WITH added AS (
+    INSERT INTO locations(warehouse_id,code,name)
+    SELECT w.id,'P117-L-' || i,'Phase 117 location ' || i FROM b_warehouse w CROSS JOIN generate_series(1,2) i
+    RETURNING id,warehouse_id,code
+)
+SELECT id,warehouse_id,split_part(code,'-',3)::int AS n FROM added;
+
+INSERT INTO units(code,name) VALUES ('P117-EA','Each'),('P117-PK','Pack');
+CREATE TEMP TABLE b_product AS
+WITH added AS (
+    INSERT INTO products(sku,name,base_unit_id,track_batch)
+    SELECT 'P117-P-' || i,'Phase 117 product ' || i,
+        (SELECT id FROM units WHERE code=CASE WHEN i%2=0 THEN 'P117-EA' ELSE 'P117-PK' END), i>120
+    FROM generate_series(1,240) i RETURNING id,sku,base_unit_id,track_batch
+)
+SELECT id,split_part(sku,'-',3)::int AS n,base_unit_id,track_batch FROM added;
+INSERT INTO batches(product_id,batch_number,expires_on)
+SELECT id,'P117-LOT',CASE WHEN n%3=0 THEN NULL ELSE current_date+n%91-30 END FROM b_product WHERE track_batch;
+INSERT INTO stock_balances(warehouse_id,location_id,product_id,batch_id,quantity_on_hand,average_unit_cost)
+SELECT l.warehouse_id,l.id,p.id,b.id,1000,50
+FROM b_location l CROSS JOIN b_product p LEFT JOIN batches b ON b.product_id=p.id AND b.batch_number='P117-LOT';
+INSERT INTO inventory_valuation_currency(currency) VALUES ('VND') ON CONFLICT DO NOTHING;
+INSERT INTO inventory_valuations(warehouse_id,product_id,physical_quantity,inventory_value,currency)
+SELECT l.id,p.id,2000,100000,'VND' FROM b_warehouse l CROSS JOIN b_product p;
+INSERT INTO customers(code,name) VALUES ('P117-CUST','Phase 117 customer');
+INSERT INTO suppliers(code,name) VALUES ('P117-SUP','Phase 117 supplier');
+
+INSERT INTO purchase_orders(code,supplier_id,warehouse_id,currency,created_at)
+SELECT 'P117-PO-'||i,(SELECT id FROM suppliers WHERE code='P117-SUP'),w.id,'VND',
+    timestamptz '2025-06-01 00:00+07' + ((i-1)%30)*interval '1 day'
+FROM generate_series(1,9600) i JOIN b_warehouse w ON w.n=CASE WHEN i<=6000 THEN 1 ELSE 2+(i%11) END;
+INSERT INTO purchase_order_items(purchase_order_id,product_id,quantity,unit_cost,order_unit_id,base_unit_id,
+    conversion_factor,conversion_direction,base_quantity)
+SELECT o.id,p.id,10*line.n,50,p.base_unit_id,p.base_unit_id,1,'IDENTITY',10*line.n
+FROM purchase_orders o CROSS JOIN generate_series(1,2) line(n) JOIN b_product p ON p.n=1+(o.id%120)
+WHERE o.code LIKE 'P117-PO-%';
+UPDATE purchase_orders SET status='PENDING_APPROVAL',version=version+1 WHERE code LIKE 'P117-PO-%' AND id%5<>0;
+UPDATE purchase_orders SET status='CONFIRMED',version=version+1 WHERE code LIKE 'P117-PO-%' AND id%5 BETWEEN 2 AND 4;
+
+INSERT INTO sales_orders(code,customer_id,warehouse_id,currency,created_at)
+SELECT 'P117-SO-'||i,(SELECT id FROM customers WHERE code='P117-CUST'),w.id,'VND',
+    timestamptz '2025-06-01 00:00+07' + ((i-1)%30)*interval '1 day'
+FROM generate_series(1,9600) i JOIN b_warehouse w ON w.n=CASE WHEN i<=6000 THEN 1 ELSE 2+(i%11) END;
+INSERT INTO sales_order_items(sales_order_id,product_id,quantity,unit_price,order_unit_id,base_unit_id,
+    entered_quantity,conversion_factor,conversion_direction)
+SELECT o.id,p.id,10*line.n,75,p.base_unit_id,p.base_unit_id,10*line.n,1,'IDENTITY'
+FROM sales_orders o CROSS JOIN generate_series(1,2) line(n) JOIN b_product p ON p.n=1+(o.id%120)
+WHERE o.code LIKE 'P117-SO-%';
+UPDATE sales_orders SET status='PENDING_APPROVAL',version=version+1 WHERE code LIKE 'P117-SO-%' AND id%5<>0;
+UPDATE sales_orders SET status='CONFIRMED',version=version+1 WHERE code LIKE 'P117-SO-%' AND id%5 BETWEEN 2 AND 4;
+
+INSERT INTO stock_reservations(stock_balance_id,sales_order_item_id,product_id,quantity,created_by)
+SELECT b.id,s.id,s.product_id,1,(SELECT id FROM b_owner)
+FROM sales_order_items s JOIN sales_orders o ON o.id=s.sales_order_id
+JOIN b_location l ON l.warehouse_id=o.warehouse_id AND l.n=1
+JOIN stock_balances b ON b.location_id=l.id AND b.product_id=s.product_id
+WHERE o.code LIKE 'P117-SO-%' AND o.status='CONFIRMED' AND s.id%3=0;
+INSERT INTO stock_reservation_operations(operation_id,reservation_id,action,actor_id)
+SELECT gen_random_uuid(),r.id,'CREATE',(SELECT id FROM b_owner) FROM stock_reservations r;
+UPDATE stock_balances b SET quantity_reserved=r.total FROM (
+    SELECT stock_balance_id,sum(quantity) total FROM stock_reservations GROUP BY stock_balance_id
+) r WHERE r.stock_balance_id=b.id;
+
+-- Seed legacy ledger traffic against legacy headers, separate from API-posted documents.
+INSERT INTO purchase_orders(code,supplier_id)
+SELECT 'P117-LEGACY-'||i,(SELECT id FROM suppliers WHERE code='P117-SUP') FROM generate_series(1,12) i;
+INSERT INTO stock_movements(warehouse_id,location_id,product_id,batch_id,created_at,posting_key,ref_type,
+    ref_id,ref_line_id,movement_type,quantity,unit_cost,created_by)
+SELECT w.id,l.id,p.id,b.id,timestamptz '2025-06-01 00:00+07'+(i%30)*interval '1 day'+i*interval '1 second',
+    'P117-M-'||i,'PURCHASE_ORDER',legacy.id,i,'RECEIPT',1,50,(SELECT id FROM b_owner)
+FROM generate_series(1,10120) i
+JOIN b_warehouse w ON w.n=CASE WHEN i<=8100 THEN 1 ELSE 2+(i%11) END
+JOIN b_location l ON l.warehouse_id=w.id AND l.n=1
+JOIN purchase_orders legacy ON legacy.code='P117-LEGACY-'||w.n
+JOIN b_product p ON p.n=1+(i%240)
+LEFT JOIN batches b ON b.product_id=p.id AND b.batch_number='P117-LOT';
+INSERT INTO stock_posting_evidence(movement_id,original_quantity,original_unit_id,base_unit_id,factor,direction,currency,value_delta)
+SELECT m.id,1,p.base_unit_id,p.base_unit_id,1,'IDENTITY','VND',50
+FROM stock_movements m JOIN b_product p ON p.id=m.product_id WHERE posting_key LIKE 'P117-M-%';
+
+INSERT INTO stocktaking_sessions(warehouse_id,mode,created_by)
+SELECT w.id,CASE WHEN i%2=0 THEN 'FULL' ELSE 'TARGETED' END,(SELECT id FROM b_owner)
+FROM generate_series(1,1200) i JOIN b_warehouse w ON w.n=CASE WHEN i<=800 THEN 1 ELSE 2+(i%11) END;
+INSERT INTO stocktaking_coordinates(session_id,warehouse_id,location_id,product_id,base_unit_id,added_by,
+    opened_at,opened_by,expected_quantity,snapshot_balance_id,snapshot_movements,observed_at,observed_by,
+    observed_quantity,observation_evidence)
+SELECT s.id,s.warehouse_id,l.id,p.id,p.base_unit_id,o.id,
+    CASE WHEN p.n<=3 THEN s.created_at END,CASE WHEN p.n<=3 THEN o.id END,
+    CASE WHEN p.n<=3 THEN b.quantity_on_hand END,CASE WHEN p.n<=3 THEN b.id END,
+    CASE WHEN p.n<=3 THEN (SELECT count(*) FROM stock_movements m WHERE m.location_id=l.id AND m.product_id=p.id) END,
+    CASE WHEN p.n<=2 THEN s.created_at END,CASE WHEN p.n<=2 THEN o.id END,
+    CASE WHEN p.n<=2 THEN (p.n-1)*1000 END,CASE WHEN p.n<=2 THEN 'Phase 117 isolated observation' END
+FROM stocktaking_sessions s JOIN b_location l ON l.warehouse_id=s.warehouse_id AND l.n=1
+JOIN stock_balances b ON b.location_id=l.id JOIN b_product p ON p.id=b.product_id AND p.n<=6
+CROSS JOIN b_owner o;
+COMMIT;
+ANALYZE;

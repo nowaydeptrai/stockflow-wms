@@ -206,7 +206,7 @@ class SecurityIntegrationTests {
         var handlers = mappings.getHandlerMethods().entrySet().stream()
                 .filter(entry -> entry.getKey().getPatternValues().stream().anyMatch(path -> path.startsWith("/api/v1/")))
                 .toList();
-        assertThat(handlers).hasSize(144).allSatisfy(entry -> {
+        assertThat(handlers).hasSize(154).allSatisfy(entry -> {
             Class<?> controller = entry.getValue().getBeanType();
             assertThat(controller.getPackageName()).isIn(
                     "com.nguyentandung.stockflow.wms.auth.api", "com.nguyentandung.stockflow.wms.catalog.api",
@@ -214,7 +214,8 @@ class SecurityIntegrationTests {
                     "com.nguyentandung.stockflow.wms.purchasing.api", "com.nguyentandung.stockflow.wms.receiving.api",
                     "com.nguyentandung.stockflow.wms.sales.api", "com.nguyentandung.stockflow.wms.issuing.api",
                     "com.nguyentandung.stockflow.wms.transfer.api", "com.nguyentandung.stockflow.wms.adjustment.api",
-                    "com.nguyentandung.stockflow.wms.stocktaking.api", "com.nguyentandung.stockflow.wms.system.api");
+                    "com.nguyentandung.stockflow.wms.stocktaking.api", "com.nguyentandung.stockflow.wms.system.api",
+                    "com.nguyentandung.stockflow.wms.reporting.api");
             assertThat(Arrays.stream(controller.getDeclaredFields()).map(Field::getType).toList())
                     .noneMatch(type -> type.getPackageName().contains(".infrastructure")
                             || type.getName().startsWith("org.springframework.jdbc")
@@ -222,6 +223,21 @@ class SecurityIntegrationTests {
         });
         assertThat(handlers.stream().filter(entry ->
                 entry.getValue().getBeanType().getPackageName().endsWith(".auth.api"))).hasSize(20);
+        var reportingPaths = handlers.stream()
+                .filter(entry -> entry.getValue().getBeanType().getPackageName().endsWith(".reporting.api"))
+                .flatMap(entry -> entry.getKey().getMethodsCondition().getMethods().stream()
+                        .flatMap(method -> entry.getKey().getPatternValues().stream().map(path -> method + " " + path)))
+                .toList();
+        assertThat(reportingPaths).containsExactlyInAnyOrder(
+                "GET /api/v1/reports/inventory/quantities", "GET /api/v1/reports/inventory/valuations",
+                "GET /api/v1/reports/inventory/movements", "GET /api/v1/reports/purchasing",
+                "GET /api/v1/reports/sales", "GET /api/v1/reports/warehouses", "GET /api/v1/reports/batches",
+                "GET /api/v1/reports/stocktaking", "GET /api/v1/reports/dashboard", "GET /api/v1/reports/exports/{report}");
+        long business = handlers.stream()
+                .filter(entry -> !entry.getValue().getBeanType().getPackageName().endsWith(".auth.api")).count();
+        System.out.printf("PHASE118 mapping inventory: %d business endpoints, %d v1 handlers, %d reporting mappings%n",
+                business, handlers.size(), reportingPaths.size());
+
         assertThat(handlers.stream()
                 .filter(entry -> entry.getValue().getBeanType().getPackageName().endsWith(".sales.api"))
                 .flatMap(entry -> entry.getKey().getMethodsCondition().getMethods().stream()

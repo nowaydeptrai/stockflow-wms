@@ -1,5 +1,6 @@
 package com.nguyentandung.stockflow.wms.shared.request;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Set;
@@ -25,6 +26,17 @@ public final class ReadParameters {
     public Long identifier(String name) {
         var value = text(name);
         return value == null ? null : positiveIdentifier(value);
+    }
+
+    public LocalDate date(String name) {
+        var value = text(name);
+        if (value == null) return null;
+        if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") || value.startsWith("0000-")) throw invalid();
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException ex) {
+            throw invalid();
+        }
     }
 
     public OffsetDateTime timestamp(String name) {
