@@ -1,10 +1,10 @@
 # StockFlow WMS
 
-![Version](https://img.shields.io/badge/version-v0.9.0-blue)
+![Version](https://img.shields.io/badge/version-v0.10.0-blue)
 ![Java](https://img.shields.io/badge/Java-21-orange)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-Backend-brightgreen)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)
-![Tests](https://img.shields.io/badge/tests-390%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-408%20passed-brightgreen)
 ![Status](https://img.shields.io/badge/status-In%20Development-yellow)
 
 ## Overview
@@ -76,6 +76,12 @@ The system follows a modular monolithic architecture, emphasizing scalability, t
 - Signed adjustments with approved base-unit cost for increases and moving weighted average valuation for decreases.
 - Warehouse-scoped drafts, maker-checker approval and reservation protection during posting.
 - Idempotent posting replay, immutable evidence and read-only reconciliation with permission-gated monetary details.
+
+### Stocktaking and Operational Audit
+
+- Full and targeted stocktaking with blind observations, movement invalidation, and traceable recounts.
+- Independent variance review and idempotent correction drafts that use the existing Stock Adjustment lifecycle.
+- Scoped count-to-adjustment investigation and paginated, metadata-only operational audit.
 
 ## Technology Stack
 
@@ -298,6 +304,7 @@ Public production deployment requires additional infrastructure and security har
 - [x] Purchasing and Goods Receipt
 - [x] Sales Order and Goods Issue
 - [x] Stock Transfer and Adjustment
+- [x] Operational Completion
 
 ## Release History
 
@@ -310,6 +317,9 @@ Public production deployment requires additional infrastructure and security har
 | v0.7.0 | Purchasing and Goods Receipt | Released |
 | v0.8.0 | Sales Order and Goods Issue | Released |
 | v0.9.0 | Stock Transfer and Adjustment | Released |
+| v0.10.0 | Operational Completion | Released |
+
+v0.10.0 passed final Task 10 acceptance with 408 tests, 124 business endpoints, 144 v1 handlers, Flyway V42, 48 application tables, six roles, and 76 permissions. The complete 19-request Newman run and authenticated verification P104-F623EE63FC58 passed. [Final acceptance](backend/docs/TASK10_FINAL_ACCEPTANCE_REPORT.md) · [Performance](backend/docs/TASK10_PERFORMANCE_REPORT.md) · [Release manifest](backend/docs/TASK10_RELEASE_MANIFEST.md)
 
 ## Project Status
 
@@ -328,3 +338,8 @@ The frontend is not yet considered feature-complete.
 ---
 
 **StockFlow WMS — Reliable Inventory. Efficient Warehouse Operations.**
+
+## Replacement roadmap
+
+
+The v1.0.0 launch requires an approved exception process for supplier returns, customer returns, and posted-document reversal, or separate implementation approval. See the [Task 10 implementation report](backend/docs/TASK10_IMPLEMENTATION_REPORT.md).

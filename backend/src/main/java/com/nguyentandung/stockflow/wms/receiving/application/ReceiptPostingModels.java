@@ -22,19 +22,25 @@ public final class ReceiptPostingModels {
 
         public static Request parse(List<String> keys, String body) {
             var match = BODY.matcher(body);
-            if (keys == null || keys.size() != 1 || !UUID_TEXT.matcher(keys.getFirst()).matches()
-                    || !match.matches()) {
+            if (!match.matches()) {
+                throw badRequest();
+            }
+            try {
+                return new Request(Long.parseLong(match.group(1)), parseOperationKey(keys));
+            } catch (NumberFormatException error) {
+                throw badRequest();
+            }
+        }
+
+        public static UUID parseOperationKey(List<String> keys) {
+            if (keys == null || keys.size() != 1 || !UUID_TEXT.matcher(keys.getFirst()).matches()) {
                 throw badRequest();
             }
             UUID operation = UUID.fromString(keys.getFirst());
             if (operation.equals(new UUID(0, 0))) {
                 throw badRequest();
             }
-            try {
-                return new Request(Long.parseLong(match.group(1)), operation);
-            } catch (NumberFormatException error) {
-                throw badRequest();
-            }
+            return operation;
         }
 
         private static ResponseStatusException badRequest() {

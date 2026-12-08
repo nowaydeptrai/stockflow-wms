@@ -90,3 +90,15 @@ For either journey, set `isolated_base_url` to a disposable backend on a differe
 Run **Isolated cancellation examples** individually with separate draft IDs and exact current versions. Keep the tokens in local secret variables and revoke the sessions against their issuing backends after verification. The exported environment has blank secrets.
 
 From the repository root, run `node backend/scripts/verification/verify-task9-postman.cjs` for static validation. Append `--http` to execute six anonymous GET probes against persistent loopback port 8080 outside Postman. Use Phase 99 for authenticated persistent acceptance and Maven for isolated economic writes. [Final Task 9 acceptance evidence](../docs/TASK9_FINAL_ACCEPTANCE_REPORT.md)
+
+## Task 10 stocktaking
+
+Import the Task 10 collection and local environment. Run one iteration against the tested Phase 10.1 backend after confirming the missing-session sentinel is absent. Enter the administrator credentials locally and keep the environment private. The persistent-safe collection exercises all five routes by using rejected requests, then revokes the session and checks health. Successful count scenarios use isolated PostgreSQL fixtures. See the [stocktaking API](../docs/STOCKTAKING_API_DESIGN.md).
+
+Phase 10.2 adds the six-request variance and correction folder. It uses authenticated missing-session probes and transient UUIDs. With a Phase 10.1 runtime, run only the original probe folder plus the separate login and cleanup requests.
+
+Phase 10.3 adds the investigation and operational audit probe folder. It checks an absent count and the shape of an authorized audit page. Populated provenance, redaction, and warehouse isolation are verified in isolated PostgreSQL.
+
+### Complete Task 10 acceptance run
+
+Run the full Task 10 collection in one iteration with its local environment, covering all 13 routes, login and logout, three revoked-bearer checks, and final health. The Phase 104 verifier can launch the full Newman collection from its masked administrator prompt and then signs in separately for independent persistent checks. The runner keeps credentials and session tokens in memory. Set the Newman module parameter to an installed Newman package directory. Use the accepted loopback backend and confirm the missing-session sentinel is absent. Populated workflows and contention use the isolated Maven acceptance fixtures.

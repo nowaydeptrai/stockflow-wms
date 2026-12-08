@@ -206,14 +206,15 @@ class SecurityIntegrationTests {
         var handlers = mappings.getHandlerMethods().entrySet().stream()
                 .filter(entry -> entry.getKey().getPatternValues().stream().anyMatch(path -> path.startsWith("/api/v1/")))
                 .toList();
-        assertThat(handlers).hasSize(131).allSatisfy(entry -> {
+        assertThat(handlers).hasSize(144).allSatisfy(entry -> {
             Class<?> controller = entry.getValue().getBeanType();
             assertThat(controller.getPackageName()).isIn(
                     "com.nguyentandung.stockflow.wms.auth.api", "com.nguyentandung.stockflow.wms.catalog.api",
                     "com.nguyentandung.stockflow.wms.warehouse.api", "com.nguyentandung.stockflow.wms.inventory.api",
                     "com.nguyentandung.stockflow.wms.purchasing.api", "com.nguyentandung.stockflow.wms.receiving.api",
                     "com.nguyentandung.stockflow.wms.sales.api", "com.nguyentandung.stockflow.wms.issuing.api",
-                    "com.nguyentandung.stockflow.wms.transfer.api", "com.nguyentandung.stockflow.wms.adjustment.api");
+                    "com.nguyentandung.stockflow.wms.transfer.api", "com.nguyentandung.stockflow.wms.adjustment.api",
+                    "com.nguyentandung.stockflow.wms.stocktaking.api", "com.nguyentandung.stockflow.wms.system.api");
             assertThat(Arrays.stream(controller.getDeclaredFields()).map(Field::getType).toList())
                     .noneMatch(type -> type.getPackageName().contains(".infrastructure")
                             || type.getName().startsWith("org.springframework.jdbc")

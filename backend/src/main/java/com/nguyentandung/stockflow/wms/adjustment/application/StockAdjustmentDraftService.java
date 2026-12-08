@@ -13,6 +13,7 @@ import com.nguyentandung.stockflow.wms.shared.exception.BusinessException;
 import com.nguyentandung.stockflow.wms.shared.exception.ResourceNotFoundException;
 import com.nguyentandung.stockflow.wms.shared.persistence.DocumentStatus;
 import com.nguyentandung.stockflow.wms.system.application.SecurityAudit;
+import com.nguyentandung.stockflow.wms.stocktaking.application.StocktakingCorrectionGuard;
 import com.nguyentandung.stockflow.wms.adjustment.infrastructure.StockAdjustmentDraftStore;
 import com.nguyentandung.stockflow.wms.adjustment.infrastructure.StockAdjustmentDraftStore.PostingOperation;
 import com.nguyentandung.stockflow.wms.inventory.infrastructure.StockDocumentResourceLocks.Batch;
@@ -58,6 +59,7 @@ public class StockAdjustmentDraftService {
     private final String currency;
     private final StockAdjustmentPosting inventory;
     private final JsonMapper json;
+    private final StocktakingCorrectionGuard countCorrections;
     private static final String CREATE = "STOCK_ADJUSTMENT_CREATE";
     private static final String APPROVE = "STOCK_ADJUSTMENT_APPROVE";
     private static final String COMPLETE = "STOCK_ADJUSTMENT_COMPLETE";
@@ -67,7 +69,7 @@ public class StockAdjustmentDraftService {
                               PermissionResolver permissions, QuantityConversionService conversions,
                               StockPostingRepository locks, StockDocumentResourceLocks resourceLocks, SecurityAudit audit,
                                   @Value("${stockflow.inventory.currency:VND}") String currency,
-                                  StockAdjustmentPosting inventory, JsonMapper json) {
+                                  StockAdjustmentPosting inventory, JsonMapper json, StocktakingCorrectionGuard countCorrections) {
         this.store = store;
         this.access = access;
         this.permissions = permissions;
@@ -78,6 +80,7 @@ public class StockAdjustmentDraftService {
         this.currency = currency;
         this.inventory = inventory;
         this.json = json;
+        this.countCorrections = countCorrections;
     }
 
     @PreAuthorize("hasAuthority('STOCK_ADJUSTMENT_READ')")
@@ -153,6 +156,9 @@ public class StockAdjustmentDraftService {
         requireCatalogGrants(effective, inputs);
         requireDraft(locked, version);
         var before = detail(locked);
+        if (!inputs.isEmpty() || !removed.isEmpty()) {
+            countCorrections.requireUnlinkedLines(id);
+        }
         var touched = new HashSet<>(removed);
         inputs.stream().map(LineInput::id).filter(Objects::nonNull).forEach(touched::add);
         requireCostGrant(effective, containsIncrease(inputs)
@@ -242,6 +248,7 @@ public class StockAdjustmentDraftService {
             throw conflict("Adjustment lines changed during posting admission");
         }
         requireCurrentSnapshots(lines, resolveTerms(warehouse, inputs, resources), false);
+        countCorrections.requireCurrentObservation(id);
         inventory.post(id, warehouse, lines.stream().map(StockAdjustmentDraftService::postingLine).toList(), pools);
         var receipt = store.completePosting(id, version, actor, key, digest)
                 .orElseThrow(StockAdjustmentDraftService::postingConflict);

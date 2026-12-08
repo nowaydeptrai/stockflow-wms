@@ -21,6 +21,10 @@ public class WarehouseAccessService {
         return resolve(principal.userId(), principal.grants());
     }
 
+    public WarehouseScope currentScope(AuthorizationGrants effective) {
+        return resolve(currentPrincipal().userId(), effective);
+    }
+
     public boolean canAccess(long warehouseId) {
         return currentScope().warehouseIds().contains(warehouseId);
     }

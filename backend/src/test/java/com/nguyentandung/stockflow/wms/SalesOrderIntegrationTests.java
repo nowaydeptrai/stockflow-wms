@@ -39,6 +39,8 @@ class SalesOrderIntegrationTests {
     private static final String PATH = "/api/v1/sales-orders";
     private static final String FIXTURE_PASSWORD = "isolated-sales-fixture";
 
+    @Autowired com.nguyentandung.stockflow.wms.system.infrastructure.OperationalAuditStore operationalAudit;
+    @Autowired com.nguyentandung.stockflow.wms.stocktaking.infrastructure.StocktakingInvestigationStore investigationStore;
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @Autowired JsonMapper json;
@@ -140,6 +142,799 @@ class SalesOrderIntegrationTests {
         assertThat(fingerprints(tables)).isEqualTo(before);
         assertThat(inventory()).isEqualTo(beforeInventory);
         assertThat(task8AuditCount()).isEqualTo(businessAudit);
+    }
+
+    private static final String COUNTS = "/api/v1/stocktaking-sessions";
+
+    @Test
+    void stocktakingRecordsExplicitZeroAndLeavesOmittedCoordinatesUncounted() throws Exception {
+        long location = balanceLocation(valuedBalance());
+        long discovered = location();
+        var coordinate = Map.of("locationId", location, "productId", product);
+        var opening = Map.of("warehouseId", warehouse, "mode", "TARGETED", "coordinates", List.of(coordinate));
+        call(post(COUNTS), admin, Map.of("warehouseId", warehouse, "mode", "TARGETED",
+                "coordinates", List.of(coordinate, coordinate)), 400);
+        var before = inventory();
+        String path = COUNTS + "/" + call(post(COUNTS), admin, opening, 201).path("id").asLong();
+        call(post(path + "/coordinates"), admin,
+                Map.of("version", 0, "coordinate", Map.of("locationId", discovered, "productId", product),
+                        "reason", "Found stock at verified location"), 200);
+        var detail = call(get(path), admin, null, 200);
+        long first = detail.at("/coordinates/0/id").asLong();
+        long second = detail.at("/coordinates/1/id").asLong();
+        assertThat(detail.at("/coordinates/1/status").asText()).isEqualTo("UNCOUNTED");
+        assertThat(detail.at("/coordinates/1/observedQuantity").isNull()).isTrue();
+        call(post(path + "/coordinates/" + first + "/open"), admin, Map.of("version", 1), 200);
+        var blind = call(get(path), admin, null, 200);
+        assertThat(blind.at("/coordinates/0").has("expectedQuantity")).isFalse();
+        assertThat(call(get(path).param("showExpected", "true"), admin, null, 200)
+                .at("/coordinates/0/expectedQuantity").decimalValue()).isEqualByComparingTo("100");
+        String observe = path + "/coordinates/" + first + "/observe";
+        call(post(observe), admin, Map.of("version", 1, "quantity", 0, "evidence", "Count sheet A"), 409);
+        call(post(observe), admin, Map.of("version", 2, "quantity", -1, "evidence", "Count sheet A"), 400);
+        call(post(observe), admin, Map.of("version", 2, "quantity", "0", "evidence", "Count sheet A"), 400);
+        call(post(observe), admin, Map.of("version", new BigDecimal("2.0"), "quantity", 0, "evidence", "Count sheet A"), 400);
+        call(post(observe), admin, Map.of("version", 2, "quantity", 0, "evidence", "Count sheet A"), 200);
+        assertThat(call(get(path), admin, null, 200).at("/coordinates/0/observedQuantity").decimalValue().signum()).isZero();
+        assertThatThrownBy(() -> jdbc.update("update stocktaking_coordinates set observed_quantity=1 where id=?", first))
+                .hasStackTraceContaining("Invalid stocktaking evidence transition");
+        call(post(path + "/coordinates/" + second + "/open"), admin, Map.of("version", 3), 200);
+        assertThat(call(get(path).param("showExpected", "true"), admin, null, 200)
+                .at("/coordinates/1/expectedQuantity").decimalValue().signum()).isZero();
+        assertThat(inventory()).isEqualTo(before);
+    }
+
+    @Test
+    void stocktakingRejectsNetZeroInterventionsAndFirstBalanceCreation() throws Exception {
+        long existing = balanceLocation(valuedBalance());
+        long discovered = location();
+        String path = COUNTS + "/" + call(post(COUNTS), admin, Map.of("warehouseId", warehouse, "mode", "FULL"), 201)
+                .path("id").asLong();
+        long existingId = call(get(path), admin, null, 200).at("/coordinates/0/id").asLong();
+        call(post(path + "/coordinates"), admin, Map.of("version", 0, "coordinate",
+                Map.of("locationId", discovered, "productId", product), "reason", "Found stock"), 200);
+        long discoveredId = call(get(path), admin, null, 200).at("/coordinates/1/id").asLong();
+        call(post(path + "/coordinates/" + existingId + "/open"), admin, Map.of("version", 1), 200);
+        call(post(path + "/coordinates/" + discoveredId + "/open"), admin, Map.of("version", 2), 200);
+        long posting = confirmedAdjustment(List.of(adjustmentPostingLine(existing, 1, "50000"),
+                adjustmentPostingLine(existing, 1, null), adjustmentPostingLine(discovered, 1, "50000")));
+        postAdjustment(posting, UUID.randomUUID(), admin, 2, 200);
+        var after = call(get(path), admin, null, 200);
+        for (int i = 0; i < 2; i++) {
+            assertThat(after.at("/coordinates/" + i + "/status").asText()).isEqualTo("STALE");
+        }
+        call(post(path + "/coordinates/" + existingId + "/observe"), admin,
+                Map.of("version", 3, "quantity", 100, "evidence", "Stale sheet"), 409);
+        assertThat(call(get(path), admin, null, 200).at("/session/version").asLong()).isEqualTo(3);
+    }
+
+    @Test
+    void stocktakingEnforcesAllSeededRolesAndRechecksRevokedScope() throws Exception {
+        long location = balanceLocation(valuedBalance());
+        var body = Map.of("warehouseId", warehouse, "mode", "FULL");
+        String path = COUNTS + "/" + call(post(COUNTS), admin, body, 201).path("id").asLong();
+        long coordinate = call(get(path), admin, null, 200).at("/coordinates/0/id").asLong();
+        String open = path + "/coordinates/" + coordinate + "/open";
+        String observe = path + "/coordinates/" + coordinate + "/observe";
+        var terms = Map.of("version", 99, "quantity", 1, "evidence", "Count sheet");
+        var extension = Map.of("version", 99, "coordinate", Map.of("locationId", location, "productId", product),
+                "reason", "Verify scope");
+        call(get(path), null, null, 401);
+        call(post(COUNTS), null, body, 401);
+        call(post(open), null, Map.of("version", 99), 401);
+        call(post(observe), null, terms, 401);
+        call(post(path + "/coordinates"), null, extension, 401);
+        long owner = account("ADMIN");
+        for (String role : List.of("ADMIN", "WAREHOUSE_MANAGER", "STOREKEEPER", "WAREHOUSE_STAFF", "ACCOUNTANT", "VIEWER")) {
+            boolean reviewer = role.equals("ADMIN") || role.equals("WAREHOUSE_MANAGER");
+            boolean counter = reviewer || role.equals("STOREKEEPER") || role.equals("WAREHOUSE_STAFF");
+            long user = account(role);
+            jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                    user, warehouse, owner);
+            String token = login(user);
+            call(get(path), token, null, counter ? 200 : 403);
+            call(get(path).param("showExpected", "true"), token, null, reviewer ? 200 : 403);
+            call(post(COUNTS), token, body, reviewer ? 201 : 403);
+            call(post(path + "/coordinates"), token, extension, reviewer ? 409 : 403);
+            call(post(open), token, Map.of("version", 99), counter ? 409 : 403);
+            call(post(observe), token, terms, counter ? 409 : 403);
+            if (counter && !role.equals("ADMIN")) {
+                jdbc.update("delete from user_warehouse_access where user_id=? and warehouse_id=?", user, warehouse);
+                call(get(path), token, null, 404);
+                call(post(open), token, Map.of("version", 0), 404);
+            }
+        }
+    }
+
+    @Test
+    void stocktakingRejectsMalformedBodiesAndRollsBackOnAuditFailure() throws Exception {
+        for (String body : List.of(
+                "{\"warehouseId\":1.0,\"mode\":\"FULL\"}",
+                "{\"warehouseId\":1,\"warehouseId\":2,\"mode\":\"FULL\"}",
+                "{\"warehouseId\":1,\"mode\":0}",
+                "{\"warehouseId\":1,\"mode\":\"FULL\",\"expectedQuantity\":1}")) {
+            mvc.perform(post(COUNTS).header("Authorization", "Bearer " + admin)
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        }
+        valuedBalance();
+        var before = fingerprints(List.of("stocktaking_sessions", "stocktaking_coordinates"));
+        var economic = inventory();
+        jdbc.execute("""
+                CREATE FUNCTION reject_stocktaking_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'Injected stocktaking audit failure'; END;
+                $$
+                """);
+        jdbc.execute("""
+                CREATE TRIGGER reject_stocktaking_audit BEFORE INSERT ON audit_logs
+                FOR EACH ROW WHEN (NEW.entity_type='STOCKTAKING_SESSION') EXECUTE FUNCTION reject_stocktaking_audit()
+                """);
+        try {
+            assertThatThrownBy(
+                    () -> call(post(COUNTS), admin, Map.of("warehouseId", warehouse, "mode", "FULL"), 201))
+                    .hasStackTraceContaining("Injected stocktaking audit failure");
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_stocktaking_audit ON audit_logs");
+            jdbc.execute("DROP FUNCTION reject_stocktaking_audit()");
+        }
+        assertThat(fingerprints(List.of("stocktaking_sessions", "stocktaking_coordinates"))).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(economic);
+    }
+
+    @Test
+    void stocktakingObservationWaitsForPostingAndRejectsTheStaleWindow() throws Exception {
+        long location = balanceLocation(valuedBalance());
+        String path = COUNTS + "/" + call(post(COUNTS), admin, Map.of("warehouseId", warehouse, "mode", "FULL"), 201)
+                .path("id").asLong();
+        long coordinate = call(get(path), admin, null, 200).at("/coordinates/0/id").asLong();
+        long actor = account("WAREHOUSE_STAFF");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                actor, warehouse, actor);
+        String counter = login(actor);
+        String linePath = path + "/coordinates/" + coordinate;
+        call(post(linePath + "/open"), counter, Map.of("version", 0), 200);
+        long adjustment = confirmedAdjustment(List.of(adjustmentPostingLine(location, 1, "50000")));
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var waiting = transactions.execute(tx -> {
+                try {
+                    postAdjustment(adjustment, UUID.randomUUID(), admin, 2, 200);
+                } catch (Exception error) {
+                    throw new IllegalStateException(error);
+                }
+                var contender = executor.submit(() -> call(post(linePath + "/observe"), counter,
+                        Map.of("version", 1, "quantity", 100, "evidence", "Overlapping count"), 409));
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
+                while (System.nanoTime() < deadline) {
+                    jdbc.execute("select pg_stat_clear_snapshot()");
+                    if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                            select exists(select 1 from pg_stat_activity where pid <> pg_backend_pid()
+                            and pg_backend_pid()=any(pg_blocking_pids(pid)) and query ilike '%from warehouses%for update%')
+                            """, Boolean.class))) {
+                        return contender;
+                    }
+                    java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
+                }
+                throw new IllegalStateException("No observed PostgreSQL wait for the stocktaking observation");
+            });
+            waiting.get(15, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        assertThat(call(get(path), counter, null, 200).at("/coordinates/0/status").asText()).isEqualTo("STALE");
+    }
+
+    @Test
+    void stocktakingRechecksEntryPermissionAfterAnObservedWarehouseLockWait() throws Exception {
+        valuedBalance();
+        String path = COUNTS + "/" + call(post(COUNTS), admin, Map.of("warehouseId", warehouse, "mode", "FULL"), 201)
+                .path("id").asLong();
+        long coordinate = call(get(path), admin, null, 200).at("/coordinates/0/id").asLong();
+        long actor = account("WAREHOUSE_STAFF");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                actor, warehouse, actor);
+        String counter = login(actor);
+        String open = path + "/coordinates/" + coordinate + "/open";
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var waiting = transactions.execute(tx -> {
+                jdbc.queryForObject("select id from warehouses where id=? for update", Long.class, warehouse);
+                var contender = executor.submit(() -> call(post(open), counter, Map.of("version", 0), 403));
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
+                while (System.nanoTime() < deadline) {
+                    jdbc.execute("select pg_stat_clear_snapshot()");
+                    if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                            select exists(select 1 from pg_stat_activity where pid <> pg_backend_pid()
+                            and pg_backend_pid()=any(pg_blocking_pids(pid)) and query ilike '%from warehouses%for update%')
+                            """, Boolean.class))) {
+                        jdbc.update("delete from user_roles where user_id=?", actor);
+                        return contender;
+                    }
+                    java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
+                }
+                throw new IllegalStateException("No observed PostgreSQL wait before revoking count entry");
+            });
+            waiting.get(15, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        var detail = call(get(path), admin, null, 200);
+        assertThat(detail.at("/session/version").asLong()).isZero();
+        assertThat(detail.at("/coordinates/0/status").asText()).isEqualTo("UNCOUNTED");
+    }
+
+    @Test
+    void countReviewRequiresIndependentCheckerAndCompleteExplicitCoverage() throws Exception {
+        valuedBalance();
+        long discovered = location();
+        String path = startFullCount();
+        var first = countCoordinate(path);
+        call(post(path + "/complete"), admin, Map.of("version", 0), 409);
+        call(post(path + "/coordinates"), admin, Map.of("version", 0, "coordinate",
+                Map.of("locationId", discovered, "productId", product), "reason", "Verify discovered coordinate"), 200);
+        observeCount(first, admin, 1, 100);
+        String reviewer = login(account("ADMIN"));
+        call(post(first + "/review"), admin, Map.of("version", 3), 403);
+        assertThat(call(post(first + "/review"), reviewer, Map.of("version", 3), 200)
+                .path("variance").decimalValue().signum()).isZero();
+        countCorrection(first, "correction", reviewer, UUID.randomUUID(), Map.of("version", 4), 409);
+        call(post(path + "/complete"), reviewer, Map.of("version", 4), 409);
+        var rows = call(get(path), admin, null, 200).path("coordinates");
+        String second = path + "/coordinates/" + rows.get(1).path("id").asLong();
+        observeCount(second, reviewer, 4, 0);
+        call(post(second + "/review"), reviewer, Map.of("version", 6), 403);
+        String secondReviewer = login(account("ADMIN"));
+        call(post(second + "/review"), secondReviewer, Map.of("version", 6), 200);
+        assertThat(call(post(path + "/complete"), secondReviewer, Map.of("version", 7), 200)
+                .path("status").asText()).isEqualTo("COMPLETED");
+        call(post(path + "/cancel"), admin, Map.of("version", 8, "reason", "Closed count"), 409);
+    }
+
+    @Test
+    void expiredCountRecountPreservesTheHistoricalAttemptAndCancellation() throws Exception {
+        long balance = valuedBalance();
+        String path = startFullCount();
+        String coordinate = countCoordinate(path);
+        long coordinateId = Long.parseLong(coordinate.substring(coordinate.lastIndexOf('/') + 1));
+        long actor = id("select created_by from stocktaking_sessions where id=(select session_id from stocktaking_coordinates where id=?)",
+                coordinateId);
+        jdbc.update("""
+                UPDATE stocktaking_coordinates SET opened_at=clock_timestamp()-interval '6 minutes',
+                    opened_by=?, expected_quantity=100, snapshot_balance_id=?, snapshot_movements=0 WHERE id=?
+                """, actor, balance, coordinateId);
+        call(post(coordinate + "/observe"), admin, Map.of("version", 0, "quantity", 100, "evidence", "Expired"), 409);
+        String reviewer = login(account("ADMIN"));
+        call(post(coordinate + "/review"), reviewer, Map.of("version", 0), 409);
+        call(post(coordinate + "/recount"), reviewer, Map.of("version", 0, "reason", "Window expired"), 200);
+        assertThat(call(get(path), admin, null, 200).at("/coordinates/0/previousCoordinateId").asLong())
+                .isEqualTo(coordinateId);
+        assertThat(id("select count(*) from stocktaking_coordinates where id=? and opened_at is not null", coordinateId))
+                .isOne();
+        assertThatThrownBy(() -> jdbc.update("delete from stocktaking_coordinates where id=?", coordinateId))
+                .hasStackTraceContaining("Stocktaking evidence is retained");
+        assertThat(call(post(path + "/cancel"), reviewer, Map.of("version", 1, "reason", "Count deferred"), 200)
+                .path("status").asText()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void countCorrectionReplayReplacementAndPostingRejectStaleEvidence() throws Exception {
+        long location = balanceLocation(valuedBalance());
+        String path = startFullCount();
+        String coordinate = countCoordinate(path);
+        observeCount(coordinate, admin, 0, 90);
+        String reviewer = login(account("ADMIN"));
+        call(post(coordinate + "/review"), reviewer, Map.of("version", 2), 200);
+        UUID key = UUID.randomUUID();
+        var terms = Map.of("version", 3);
+        var created = countCorrection(coordinate, "correction", reviewer, key, terms, 200);
+        assertThat(countCorrection(coordinate, "correction", reviewer, key, terms, 200)).isEqualTo(created);
+        countCorrection(coordinate, "correction", reviewer, key, Map.of("version", 4), 409);
+        countCorrection(coordinate, "correction", reviewer, UUID.randomUUID(), Map.of("version", 4), 409);
+        countCorrection(coordinate, "replace-correction", reviewer, UUID.randomUUID(), Map.of("version", 4), 409);
+        long original = created.path("adjustmentId").asLong();
+        call(patch(ADJUSTMENTS + "/" + original), reviewer,
+                Map.of("version", 0, "removeLineIds", List.of(created.path("adjustmentLineId").asLong())), 409);
+        call(post(path + "/cancel"), reviewer, Map.of("version", 4, "reason", "Active correction"), 409);
+        call(post(ADJUSTMENTS + "/" + original + "/cancel"), reviewer, Map.of("version", 0, "reason", "Replace draft"), 200);
+        long replacement = countCorrection(coordinate, "replace-correction", reviewer, UUID.randomUUID(),
+                Map.of("version", 4), 200).path("adjustmentId").asLong();
+        assertThat(replacement).isNotEqualTo(original);
+        assertThat(id("select count(*) from stocktaking_corrections where adjustment_id=? and replaces_operation_id=?",
+                replacement, key)).isOne();
+        call(post(ADJUSTMENTS + "/" + replacement + "/submit"), reviewer, Map.of("version", 0), 200);
+        call(post(ADJUSTMENTS + "/" + replacement + "/approve"), admin, Map.of("version", 1), 200);
+        long intervening = confirmedAdjustment(List.of(adjustmentPostingLine(location, 1, "50000")));
+        postAdjustment(intervening, UUID.randomUUID(), admin, 2, 200);
+        var before = inventory();
+        postAdjustment(replacement, UUID.randomUUID(), admin, 2, 409);
+        assertThat(inventory()).isEqualTo(before);
+        call(post(ADJUSTMENTS + "/" + replacement + "/cancel"), reviewer, Map.of("version", 2, "reason", "Stale"), 200);
+        countCorrection(coordinate, "replace-correction", reviewer, UUID.randomUUID(), Map.of("version", 5), 409);
+        call(post(coordinate + "/recount"), reviewer, Map.of("version", 5, "reason", "Movement occurred"), 200);
+    }
+
+    @Test
+    void countIncreasePreservesCostAuthorityAndDraftAuditRollback() throws Exception {
+        valuedBalance();
+        String path = startFullCount();
+        String coordinate = countCoordinate(path);
+        observeCount(coordinate, admin, 0, 101);
+        long manager = account("WAREHOUSE_MANAGER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                manager, warehouse, manager);
+        String managerToken = login(manager);
+        call(post(coordinate + "/review"), managerToken, Map.of("version", 2), 200);
+        var terms = Map.of("version", 3, "positiveUnitCost", 42);
+        countCorrection(coordinate, "correction", managerToken, UUID.randomUUID(), terms, 403);
+        countCorrection(coordinate, "correction", admin, UUID.randomUUID(), Map.of("version", 3), 400);
+        UUID key = UUID.randomUUID();
+        var tables = List.of("stocktaking_corrections", "stocktaking_sessions", "stock_adjustments",
+                "stock_adjustment_items", "document_sequences");
+        var before = fingerprints(tables);
+        jdbc.execute("""
+                CREATE FUNCTION reject_count_links() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'Injected count link failure'; END;
+                $$
+                """);
+        jdbc.execute("CREATE TRIGGER reject_count_links BEFORE INSERT ON stocktaking_corrections "
+                + "FOR EACH ROW EXECUTE FUNCTION reject_count_links()");
+        try {
+            assertThatThrownBy(() -> countCorrection(coordinate, "correction", admin, key, terms, 200))
+                    .hasStackTraceContaining("Injected count link failure");
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_count_links ON stocktaking_corrections");
+            jdbc.execute("DROP FUNCTION reject_count_links()");
+        }
+        assertThat(fingerprints(tables)).isEqualTo(before);
+        var receipt = countCorrection(coordinate, "correction", admin, key, terms, 200);
+        assertThat(receipt.has("positiveUnitCost")).isFalse();
+        long adjustment = receipt.path("adjustmentId").asLong();
+        call(post(ADJUSTMENTS + "/" + adjustment + "/submit"), admin, Map.of("version", 0), 200);
+        String secondAdministrator = login(account("ADMIN"));
+        call(post(ADJUSTMENTS + "/" + adjustment + "/approve"), secondAdministrator, Map.of("version", 1), 200);
+        postAdjustment(adjustment, UUID.randomUUID(), secondAdministrator, 2, 200);
+        assertThat(call(post(path + "/complete"), secondAdministrator, Map.of("version", 4), 200)
+                .path("status").asText()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void concurrentCountCorrectionReplaysAfterAnObservedWarehouseWaitAndProtectsReservations() throws Exception {
+        long balance = valuedBalance();
+        long order = confirmedOrder(90);
+        allocate(order, firstLine(order), balance, 90, UUID.randomUUID(), 200);
+        String path = startFullCount();
+        String coordinate = countCoordinate(path);
+        observeCount(coordinate, admin, 0, 80);
+        String reviewer = login(account("ADMIN"));
+        String contender = login(account("ADMIN"));
+        call(post(coordinate + "/review"), reviewer, Map.of("version", 2), 200);
+        UUID key = UUID.randomUUID();
+        var terms = Map.of("version", 3);
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var results = transactions.execute(tx -> {
+                try {
+                    var receipt = countCorrection(coordinate, "correction", reviewer, key, terms, 200);
+                    var future = executor.submit(() -> countCorrection(coordinate, "correction", contender, key, terms, 200));
+                    long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(8);
+                    while (System.nanoTime() < deadline) {
+                        jdbc.execute("select pg_stat_clear_snapshot()");
+                        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                                select exists(select 1 from pg_stat_activity where pid <> pg_backend_pid()
+                                and pg_backend_pid()=any(pg_blocking_pids(pid)) and wait_event_type='Lock')
+                                """, Boolean.class))) {
+                            return Map.entry(receipt, future);
+                        }
+                        java.util.concurrent.locks.LockSupport.parkNanos(10_000_000);
+                    }
+                    throw new IllegalStateException("No observed wait for duplicate count correction");
+                } catch (Exception error) {
+                    throw new IllegalStateException(error);
+                }
+            });
+            assertThat(results.getValue().get(15, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(results.getKey());
+            long adjustment = results.getKey().path("adjustmentId").asLong();
+            call(post(ADJUSTMENTS + "/" + adjustment + "/submit"), reviewer, Map.of("version", 0), 200);
+            call(post(ADJUSTMENTS + "/" + adjustment + "/approve"), admin, Map.of("version", 1), 200);
+            var economic = inventory();
+            postAdjustment(adjustment, UUID.randomUUID(), admin, 2, 422);
+            assertThat(inventory()).isEqualTo(economic);
+        }
+    }
+
+    private String startFullCount() throws Exception {
+        return COUNTS + "/" + call(post(COUNTS), admin, Map.of("warehouseId", warehouse, "mode", "FULL"), 201)
+                .path("id").asLong();
+    }
+
+    private String countCoordinate(String path) throws Exception {
+        return path + "/coordinates/" + call(get(path), admin, null, 200).at("/coordinates/0/id").asLong();
+    }
+
+    private void observeCount(String coordinate, String token, long version, int quantity) throws Exception {
+        call(post(coordinate + "/open"), token, Map.of("version", version), 200);
+        call(post(coordinate + "/observe"), token,
+                Map.of("version", version + 1, "quantity", quantity, "evidence", "Verified physical count"), 200);
+    }
+
+    private JsonNode countCorrection(String coordinate, String route, String token, UUID key, Object terms, int expected)
+            throws Exception {
+        return call(post(coordinate + "/" + route).header("Idempotency-Key", key.toString()), token, terms, expected);
+    }
+
+    private static final String OP_AUDIT = "/api/v1/operational-audit";
+
+    @Test
+    void investigationFollowsRecountReplacementAndCompletedAdjustmentEvidence() throws Exception {
+        valuedBalance();
+        String path = startFullCount();
+        String investigation = path + "/investigation";
+        String first = countCoordinate(path);
+        var missing = call(get(investigation), admin, null, 200);
+        assertThat(missing.path("observationOutcome").asText()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        call(post(first + "/open"), admin, Map.of("version", 0), 200);
+        String reviewer = login(account("ADMIN"));
+        call(post(first + "/recount"), reviewer, Map.of("version", 1, "reason", "Repeat count"), 200);
+        long firstId = missing.at("/attempts/events/0/id").asLong();
+        String latest = countCoordinate(path);
+        observeCount(latest, admin, 2, 95);
+        call(post(latest + "/review"), reviewer, Map.of("version", 4), 200);
+        UUID original = UUID.randomUUID();
+        long draft = countCorrection(latest, "correction", reviewer, original, Map.of("version", 5), 200)
+                .path("adjustmentId").asLong();
+        call(post(ADJUSTMENTS + "/" + draft + "/cancel"), reviewer, Map.of("version", 0, "reason", "Replacement"), 200);
+        long replacement = countCorrection(latest, "replace-correction", reviewer, UUID.randomUUID(),
+                Map.of("version", 6), 200).path("adjustmentId").asLong();
+        call(post(ADJUSTMENTS + "/" + replacement + "/submit"), reviewer, Map.of("version", 0), 200);
+        call(post(ADJUSTMENTS + "/" + replacement + "/approve"), admin, Map.of("version", 1), 200);
+        postAdjustment(replacement, UUID.randomUUID(), admin, 2, 200);
+        call(post(path + "/complete"), reviewer, Map.of("version", 7), 200);
+        var tables = List.of("stocktaking_sessions", "stocktaking_coordinates", "stocktaking_variance_reviews",
+                "stocktaking_corrections", "stocktaking_closures", "audit_logs");
+        var before = fingerprints(tables);
+        var economic = inventory();
+        var page = call(get(investigation).param("limit", "1"), admin, null, 200);
+        assertThat(page.path("observationOutcome").asText()).isEqualTo("VERIFIED");
+        assertThat(page.at("/corrections/outcome").asText()).isEqualTo("VERIFIED");
+        assertThat(page.at("/attempts/nextAfterId").asLong()).isEqualTo(firstId);
+        assertThat(page.at("/corrections/events/0/adjustmentStatus").asText()).isEqualTo("CANCELLED");
+        assertThat(page.at("/corrections/events/0/cancelledAt").isTextual()).isTrue();
+        var second = call(get(investigation).param("afterAttempt", Long.toString(firstId))
+                .param("afterCorrection", Long.toString(draft)).param("limit", "1")
+                .param("showExpected", "true"), admin, null, 200);
+        assertThat(second.at("/attempts/events/0/previousCoordinateId").asLong()).isEqualTo(firstId);
+        assertThat(second.at("/attempts/events/0/variance").decimalValue()).isEqualByComparingTo("-5");
+        assertThat(second.at("/corrections/events/0/replacesOperationId").asText()).isEqualTo(original.toString());
+        String reconciliation = second.at("/corrections/events/0/reconciliationPath").asText();
+        assertThat(call(get(reconciliation), admin, null, 200).path("reconciliationStatus").asText()).isEqualTo("VERIFIED");
+        assertThat(second.at("/corrections/events/0/movementsPath").asText()).contains("sourceId=" + replacement);
+        assertThat(fingerprints(tables)).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(economic);
+    }
+
+    @Test
+    void investigationPrioritizesContradictionsAndHidesForeignCorrectionReferences() throws Exception {
+        long location = balanceLocation(valuedBalance());
+        String path = startFullCount();
+        String investigation = path + "/investigation";
+        String coordinate = countCoordinate(path);
+        call(post(path + "/coordinates"), admin, Map.of("version", 0, "coordinate",
+                Map.of("locationId", location(), "productId", product), "reason", "Additional coordinate"), 200);
+        observeCount(coordinate, admin, 1, 90);
+        String reviewer = login(account("ADMIN"));
+        call(post(coordinate + "/review"), reviewer, Map.of("version", 3), 200);
+        UUID key = UUID.randomUUID();
+        countCorrection(coordinate, "correction", reviewer, key, Map.of("version", 4), 200);
+        long other = transferWarehouse();
+        long foreign = confirmedAdjustment(other, List.of(adjustmentPostingLine(transferLocation(other), 1, "50000")));
+        long foreignLine = id("select id from stock_adjustment_items where stock_adjustment_id=?", foreign);
+        transactions.executeWithoutResult(tx -> {
+            jdbc.execute("ALTER TABLE stocktaking_corrections DISABLE TRIGGER retain_count_corrections");
+            jdbc.update("update stocktaking_corrections set adjustment_id=?,adjustment_line_id=? where operation_id=?",
+                    foreign, foreignLine, key);
+            jdbc.execute("ALTER TABLE stocktaking_corrections ENABLE TRIGGER retain_count_corrections");
+            jdbc.execute("ALTER TABLE stocktaking_variance_reviews DISABLE TRIGGER retain_count_reviews");
+            jdbc.update("update stocktaking_variance_reviews set variance=3 where coordinate_id="
+                    + "(select coordinate_id from stocktaking_corrections where operation_id=?)", key);
+            jdbc.execute("ALTER TABLE stocktaking_variance_reviews ENABLE TRIGGER retain_count_reviews");
+        });
+        var evidence = call(get(investigation).param("limit", "1"), admin, null, 200);
+        assertThat(evidence.path("observationOutcome").asText()).isEqualTo("DISCREPANCY");
+        assertThat(evidence.at("/corrections/outcome").asText()).isEqualTo("DISCREPANCY");
+        assertThat(evidence.at("/corrections/events").size()).isZero();
+        assertThat(evidence.path("corrections").has("nextAfterAdjustmentId")).isFalse();
+        assertThat(evidence.at("/attempts/events/0").has("expectedQuantity")).isFalse();
+        assertThat(evidence.at("/attempts/events/0").has("variance")).isFalse();
+        long user = account("STOREKEEPER");
+        String counter = login(user);
+        call(get(investigation), counter, null, 404);
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                user, warehouse, user);
+        call(get(investigation).param("showExpected", "true"), counter, null, 403);
+        jdbc.update("delete from user_warehouse_access where user_id=? and warehouse_id=?", user, warehouse);
+        call(get(investigation), counter, null, 404);
+        call(get(investigation).param("afterAttempt", "1.0"), admin, null, 400);
+        call(get(investigation).param("limit", "1","2"), admin, null, 400);
+        call(get("/api/v1/stocktaking-sessions/9223372036854775808/investigation"), admin, null, 400);
+    }
+
+    @Test
+    void operationalAuditFiltersBeforePagingAndRevokesVisibilityWithCurrentGrants() throws Exception {
+        long user = account("WAREHOUSE_MANAGER");
+        long other = transferWarehouse();
+        long inactive = transferWarehouse();
+        jdbc.update("update warehouses set status='INACTIVE' where id=?", inactive);
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                user, warehouse, user);
+        String token = login(user);
+        call(get(OP_AUDIT), null, null, 401);
+        call(get(OP_AUDIT), token, null, 403);
+        jdbc.update("""
+                insert into role_permissions(role_id,permission_id)
+                select r.id,p.id from roles r, permissions p where r.code='WAREHOUSE_MANAGER' and p.code='AUDIT_READ'
+                """);
+        try {
+            long first = insertAudit(user, "WAREHOUSE", Long.toString(warehouse), "WAREHOUSE_UPDATED");
+            long second = insertAudit(user, "WAREHOUSE", Long.toString(warehouse), "WAREHOUSE_UPDATED");
+            insertAudit(user, "WAREHOUSE", Long.toString(other), "WAREHOUSE_UPDATED");
+            insertAudit(user, "WAREHOUSE", Long.toString(inactive), "WAREHOUSE_DEACTIVATED");
+            insertAudit(user, "WAREHOUSE", "9999999999999999999", "WAREHOUSE_UPDATED");
+            insertAudit(user, "WAREHOUSE", Long.toString(warehouse), "UNSAFE_CUSTOM_PAYLOAD");
+            insertAudit(user, "AUTH_ACCOUNT", Long.toString(user), "AUTH_LOGIN");
+            long transfer = confirmedTransfer(warehouse, other,
+                    List.of(postingLine(location(), transferLocation(other), 1)));
+            insertAudit(user, "STOCK_TRANSFER", Long.toString(transfer), "STOCK_TRANSFER_UPDATED");
+            var before = fingerprints(List.of("audit_logs"));
+            var firstPage = call(get(OP_AUDIT).param("actorId", Long.toString(user)).param("limit", "1"), token, null, 200);
+            assertThat(firstPage.at("/events/0/id").asLong()).isEqualTo(second);
+            assertThat(firstPage.path("nextBeforeId").asLong()).isEqualTo(second);
+            assertThat(firstPage.toString()).doesNotContain("private-fixture", "beforeValues", "afterValues",
+                    "unitCost", "credential", "token", "email");
+            var secondPage = call(get(OP_AUDIT).param("actorId", Long.toString(user))
+                    .param("beforeId", Long.toString(second)).param("limit", "1"), token, null, 200);
+            assertThat(secondPage.at("/events/0/id").asLong()).isEqualTo(first);
+            assertThat(secondPage.path("nextBeforeId").isNull()).isTrue();
+            var bilateral = call(get(OP_AUDIT).param("entityType", "STOCK_TRANSFER")
+                    .param("entityId", Long.toString(transfer)), admin, null, 200);
+            assertThat(bilateral.at("/events/0/destinationWarehouseId").asLong()).isEqualTo(other);
+            assertThat(call(get(OP_AUDIT).param("entityType", "STOCK_TRANSFER")
+                    .param("entityId", Long.toString(transfer)), token, null, 200).path("events").size()).isZero();
+            call(get(OP_AUDIT).param("warehouseId", Long.toString(other)), token, null, 403);
+            call(get(OP_AUDIT).param("warehouseId", Long.toString(inactive)), admin, null, 403);
+            assertThat(call(get(OP_AUDIT).param("entityType", "WAREHOUSE")
+                    .param("entityId", Long.toString(warehouse)).param("action", "WAREHOUSE_UPDATED")
+                    .param("warehouseId", Long.toString(warehouse)).param("from", "2000-01-01T00:00:00Z")
+                    .param("to", "2099-01-01T00:00:00Z"), token, null, 200).path("events").size()).isEqualTo(2);
+            call(get(OP_AUDIT).param("entityId", "01"), token, null, 400);
+            call(get(OP_AUDIT).param("actorId", "1", "2"), token, null, 400);
+            call(get(OP_AUDIT).param("action", "AUTH_LOGIN"), token, null, 400);
+            call(get(OP_AUDIT).param("from", "2099-01-01T00:00:00Z").param("to", "2000-01-01T00:00:00Z"), token, null, 400);
+            call(get(OP_AUDIT).param("afterValues", "secret"), token, null, 400);
+            assertThat(fingerprints(List.of("audit_logs"))).isEqualTo(before);
+        } finally {
+            jdbc.update("""
+                    delete from role_permissions rp using roles r, permissions p
+                    where rp.role_id=r.id and rp.permission_id=p.id and r.code='WAREHOUSE_MANAGER' and p.code='AUDIT_READ'
+                    """);
+        }
+        call(get(OP_AUDIT), token, null, 403);
+        call(post("/api/v1/auth/logout"), admin, null, 200);
+        call(get(OP_AUDIT), admin, null, 401);
+    }
+
+    @Test
+    void investigationAndAuditUseOneReadSnapshotWhileObservationsCommit() throws Exception {
+        valuedBalance();
+        String path = startFullCount();
+        String coordinate = countCoordinate(path);
+        String investigation = path + "/investigation";
+        long session = Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
+        String writer = login(account("ADMIN"));
+        var snapshot = new org.springframework.transaction.support.TransactionTemplate(transactions.getTransactionManager());
+        snapshot.setReadOnly(true);
+        snapshot.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            snapshot.executeWithoutResult(tx -> {
+                try {
+                    var initial = call(get(investigation), admin, null, 200);
+                    var auditBefore = call(get(OP_AUDIT).param("entityType", "STOCKTAKING_SESSION")
+                            .param("entityId", Long.toString(session)), admin, null, 200);
+                    var write = executor.submit(() -> { observeCount(coordinate, writer, 0, 100); return true; });
+                    assertThat(write.get(15, TimeUnit.SECONDS)).isTrue();
+                    assertThat(call(get(investigation), admin, null, 200)).isEqualTo(initial);
+                    assertThat(call(get(OP_AUDIT).param("entityType", "STOCKTAKING_SESSION")
+                            .param("entityId", Long.toString(session)), admin, null, 200)).isEqualTo(auditBefore);
+                } catch (Exception error) {
+                    throw new IllegalStateException(error);
+                }
+            });
+        }
+        assertThat(call(get(investigation), admin, null, 200).at("/attempts/events/0/observedQuantity").asInt()).isEqualTo(100);
+        assertThat(call(get(OP_AUDIT).param("entityType", "STOCKTAKING_SESSION").param("entityId", Long.toString(session)),
+                admin, null, 200).path("events").size()).isEqualTo(3);
+    }
+
+    @Test
+    void operationalReadPlansBoundLatePagesAgainstUnrelatedHistory() throws Exception {
+        long other = transferWarehouse();
+        String path = startFullCount();
+        long session = Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
+        String prefix = code();
+        jdbc.update("""
+                insert into locations(warehouse_id,code,name)
+                select ?,? || n,'Plan fixture' from generate_series(1,600) n
+                """, warehouse, prefix);
+        jdbc.update("""
+                insert into stocktaking_coordinates(session_id,warehouse_id,location_id,product_id,base_unit_id,added_by)
+                select s.id,s.warehouse_id,l.id,?,?,s.created_by from stocktaking_sessions s
+                join locations l on l.warehouse_id=s.warehouse_id where s.id=? and l.code like ?
+                """, product, unit, session, prefix + "%");
+        jdbc.update("""
+                insert into audit_logs(action,entity_type,entity_id)
+                select 'WAREHOUSE_UPDATED','WAREHOUSE',? from generate_series(1,600)
+                """, Long.toString(warehouse));
+        jdbc.update("""
+                insert into audit_logs(action,entity_type,entity_id)
+                select 'WAREHOUSE_UPDATED','WAREHOUSE',? from generate_series(1,15000)
+                """, Long.toString(other));
+        jdbc.execute("ANALYZE audit_logs");
+        jdbc.execute("ANALYZE stocktaking_coordinates");
+        long after = id("select id from stocktaking_coordinates where session_id=? order by id offset 499 limit 1", session);
+        var auditPlan = operationalAudit.explain(new com.nguyentandung.stockflow.wms.system.application.OperationalAuditQuery.Filter(
+                null, "WAREHOUSE_UPDATED",
+                com.nguyentandung.stockflow.wms.system.application.OperationalAuditQuery.Family.WAREHOUSE,
+                warehouse, warehouse, null, null, null, 20),
+                List.of(com.nguyentandung.stockflow.wms.system.application.OperationalAuditQuery.Family.WAREHOUSE),
+                List.of(warehouse)).getFirst();
+        var countPlan = investigationStore.explainAttempts(session, after, 21).getFirst();
+        for (var sample : Map.of("audit", auditPlan, "count", countPlan).entrySet()) {
+            var plan = json.readTree(sample.getValue()).get(0);
+            assertThat(plan.at("/Plan/Actual Rows").asInt()).isEqualTo(21);
+            var indexes = new ArrayList<String>();
+            collectPlanIndexes(plan.path("Plan"), indexes);
+            assertThat(indexes).isNotEmpty();
+            System.out.printf(java.util.Locale.ROOT,
+                    "PHASE103 plan=%s fixture_target=600 unrelated_audit=15000 actual_rows=21 execution_ms=%.3f indexes=%s%n",
+                    sample.getKey(), plan.path("Execution Time").asDouble(), indexes);
+        }
+    }
+
+    private void collectPlanIndexes(JsonNode plan, List<String> indexes) {
+        if (plan.has("Index Name")) {
+            indexes.add(plan.path("Index Name").asText());
+        }
+        plan.path("Plans").forEach(child -> collectPlanIndexes(child, indexes));
+    }
+
+    private long insertAudit(long actor, String family, String target, String action) {
+        return id("""
+                insert into audit_logs(actor_id,entity_type,entity_id,action,before_values,after_values)
+                values (?,?,?,?, '{"email":"private-fixture","unitCost":25}', '{"token":"private-fixture"}') returning id
+                """, actor, family, target, action);
+    }
+
+    @Test
+    void phase104IntegratedReceiptCountCorrectionAndAudit() throws Exception {
+        long source = location();
+        postPurchaseReceipt(source, 100, 50000);
+        long balance = id("select id from stock_balances where warehouse_id=? and location_id=? and product_id=?",
+                warehouse, source, product);
+        assertThat(call(get("/api/v1/inventory/balances/{id}", balance), admin, null, 200)
+                .path("availableQuantity").decimalValue()).isEqualByComparingTo("100");
+        long inbound = prepareReceipt(List.of(line(unit, 10, 72000)), List.of(source), List.of(10));
+        long counterId = account("STOREKEEPER");
+        jdbc.update("insert into user_warehouse_access(user_id,warehouse_id,assigned_by) values (?,?,?)",
+                counterId, warehouse, counterId);
+        String counter = login(counterId);
+        String checker = login(account("ADMIN"));
+
+        String full = startFullCount();
+        String original = countCoordinate(full);
+        call(post(original + "/open"), counter, Map.of("version", 0), 200);
+        assertThat(call(get(full), counter, null, 200).at("/coordinates/0").has("expectedQuantity")).isFalse();
+        call(get(full).param("showExpected", "true"), counter, null, 403);
+        long start = System.nanoTime();
+        whileLockWaits(() -> postReceipt(inbound, UUID.randomUUID()),
+                () -> call(post(original + "/observe"), counter,
+                        Map.of("version", 1, "quantity", 100, "evidence", "Overlap fixture"), 409),
+                "%from warehouses%for update%");
+        System.out.printf(java.util.Locale.ROOT, "PHASE104 WAIT receipt-observation warehouse lock observed, pair_ms=%.3f%n",
+                (System.nanoTime() - start) / 1_000_000.0);
+        assertThat(call(get(full), counter, null, 200).at("/coordinates/0/status").asText()).isEqualTo("STALE");
+        call(post(original + "/recount"), checker, Map.of("version", 1, "reason", "Receipt during count"), 200);
+        String current = countCoordinate(full);
+        observeCount(current, counter, 2, 105);
+        call(post(current + "/review"), admin, Map.of("version", 4), 403);
+        assertThat(call(post(current + "/review"), checker, Map.of("version", 4), 200)
+                .path("variance").decimalValue()).isEqualByComparingTo("-5");
+
+        UUID correctionKey = UUID.randomUUID();
+        var correction = countCorrection(current, "correction", checker, correctionKey, Map.of("version", 5), 200);
+        assertThat(countCorrection(current, "correction", checker, correctionKey, Map.of("version", 5), 200))
+                .isEqualTo(correction);
+        long adjustment = correction.path("adjustmentId").asLong();
+        approveCountAdjustment(adjustment, checker);
+        UUID postingKey = UUID.randomUUID();
+        var receipt = postAdjustment(adjustment, postingKey, admin, 2, 200);
+        assertThat(postAdjustment(adjustment, postingKey, admin, 2, 200)).isEqualTo(receipt);
+        call(post(full + "/complete"), checker, Map.of("version", 6), 200);
+
+        String target = phase104Targeted(source);
+        String targetCoordinate = countCoordinate(target);
+        observeCount(targetCoordinate, counter, 0, 105);
+        assertThat(call(post(targetCoordinate + "/review"), checker, Map.of("version", 2), 200)
+                .path("variance").decimalValue()).isZero();
+        call(post(target + "/complete"), checker, Map.of("version", 3), 200);
+
+        var tables = List.of("stocktaking_sessions", "stocktaking_coordinates", "stocktaking_variance_reviews",
+                "stocktaking_corrections", "stocktaking_closures", "audit_logs");
+        var before = fingerprints(tables);
+        var economic = inventory();
+        var valuation = call(get("/api/v1/inventory/valuations").param("warehouseId", Long.toString(warehouse))
+                .param("productId", Long.toString(product)), admin, null, 200).at("/content/0");
+        assertThat(valuation.path("physicalQuantity").decimalValue()).isEqualByComparingTo("105");
+        assertThat(valuation.path("inventoryValue").decimalValue()).isEqualByComparingTo("5460000.000000000000");
+        assertThat(valuation.path("averageCost").decimalValue()).isEqualByComparingTo("52000");
+        var trace = call(get(full + "/investigation"), admin, null, 200);
+        assertThat(trace.path("observationOutcome").asText()).isEqualTo("VERIFIED");
+        assertThat(trace.at("/corrections/outcome").asText()).isEqualTo("VERIFIED");
+        assertThat(trace.at("/attempts/events").size()).isEqualTo(2);
+        var reconciled = call(get(trace.at("/corrections/events/0/reconciliationPath").asText()), admin, null, 200);
+        assertThat(reconciled.path("reconciliationStatus").asText()).isEqualTo("VERIFIED");
+        assertThat(reconciled.at("/lines/0/legs/0/financial/valueDelta").decimalValue()).isEqualByComparingTo("-260000");
+        var movements = call(get(trace.at("/corrections/events/0/movementsPath").asText()), admin, null, 200);
+        assertThat(movements.at("/content/0/quantity").decimalValue()).isEqualByComparingTo("-5");
+        String session = full.substring(full.lastIndexOf('/') + 1);
+        var audit = call(get(OP_AUDIT).param("entityType", "STOCKTAKING_SESSION").param("entityId", session),
+                admin, null, 200);
+        var actions = new ArrayList<String>();
+        audit.path("events").forEach(event -> actions.add(event.path("action").asText()));
+        assertThat(actions).contains("STOCKTAKING_RECOUNT_REQUESTED", "STOCKTAKING_CORRECTION_CREATED",
+                "STOCKTAKING_COMPLETED");
+        assertThat(fingerprints(tables)).isEqualTo(before);
+        assertThat(inventory()).isEqualTo(economic);
+        System.out.println("PHASE104 JOURNEY completed FULL and TARGETED; 105 units, value 5460000.000000000000");
+    }
+
+    @Test
+    void phase104MeasuresCorrectionPostingAndOperationalReads() throws Exception {
+        long source = location();
+        postPurchaseReceipt(source, 100, 50000);
+        String checker = login(account("ADMIN"));
+        var drafts = new ArrayList<Long>();
+        var postings = new ArrayList<Long>();
+        var investigations = new ArrayList<Long>();
+        var audits = new ArrayList<Long>();
+        String lastPath = null;
+        for (int sample = 0; sample < 15; sample++) {
+            String path = phase104Targeted(source);
+            String coordinate = countCoordinate(path);
+            observeCount(coordinate, admin, 0, 99 - sample);
+            call(post(coordinate + "/review"), checker, Map.of("version", 2), 200);
+            UUID key = UUID.randomUUID();
+            var draft = phase99Time(drafts, sample >= 3,
+                    () -> countCorrection(coordinate, "correction", checker, key, Map.of("version", 3), 200));
+            long id = draft.path("adjustmentId").asLong();
+            approveCountAdjustment(id, checker);
+            UUID postingKey = UUID.randomUUID();
+            phase99Time(postings, sample >= 3, () -> postAdjustment(id, postingKey, admin, 2, 200));
+            call(post(path + "/complete"), checker, Map.of("version", 4), 200);
+            lastPath = path;
+        }
+        assertTransferPool(warehouse, "85", "4250000");
+        String investigation = lastPath + "/investigation";
+        for (int sample = 0; sample < 25; sample++) {
+            phase99Time(investigations, sample >= 5, () -> call(get(investigation), admin, null, 200));
+            phase99Time(audits, sample >= 5, () -> call(get(OP_AUDIT).param("warehouseId", Long.toString(warehouse))
+                    .param("entityType", "STOCKTAKING_SESSION").param("limit", "20"), admin, null, 200));
+        }
+        reportPhaseTiming("PHASE104", "one-line-correction-draft", 3, drafts);
+        reportPhaseTiming("PHASE104", "one-line-linked-adjustment-post", 3, postings);
+        reportPhaseTiming("PHASE104", "single-attempt-investigation", 5, investigations);
+        reportPhaseTiming("PHASE104", "scoped-audit-first-page", 5, audits);
+    }
+
+    private String phase104Targeted(long location) throws Exception {
+        var session = call(post(COUNTS), admin, Map.of("warehouseId", warehouse, "mode", "TARGETED",
+                "coordinates", List.of(Map.of("locationId", location, "productId", product))), 201);
+        return COUNTS + "/" + session.path("id").asLong();
+    }
+
+    private void approveCountAdjustment(long adjustment, String maker) throws Exception {
+        call(post(ADJUSTMENTS + "/" + adjustment + "/submit"), maker, Map.of("version", 0), 200);
+        call(post(ADJUSTMENTS + "/" + adjustment + "/approve"), admin, Map.of("version", 1), 200);
     }
 
     private static final String ADJUSTMENTS = "/api/v1/stock-adjustments";
@@ -1440,12 +2235,16 @@ class SalesOrderIntegrationTests {
     }
 
     private static void phase99Report(String scenario, int warmups, List<Long> times) {
+        reportPhaseTiming("PHASE99", scenario, warmups, times);
+    }
+
+    private static void reportPhaseTiming(String phase, String scenario, int warmups, List<Long> times) {
         times.sort(Long::compareTo);
         int size = times.size();
         double median = (times.get((size - 1) / 2) + times.get(size / 2)) / 2_000_000.0;
         double p95 = times.get((int) Math.ceil(size * 0.95) - 1) / 1_000_000.0;
-        System.out.printf(java.util.Locale.ROOT, "PHASE99 PERF %s warmups=%d samples=%d median_ms=%.3f p95_ms=%.3f%n",
-                scenario, warmups, size, median, p95);
+        System.out.printf(java.util.Locale.ROOT, "%s PERF %s warmups=%d samples=%d median_ms=%.3f p95_ms=%.3f%n",
+                phase, scenario, warmups, size, median, p95);
     }
 
     private void phase99Plan(String label, String query, Object... args) {

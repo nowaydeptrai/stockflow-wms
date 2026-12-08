@@ -1,6 +1,7 @@
 package com.nguyentandung.stockflow.wms.shared.request;
 
 import com.nguyentandung.stockflow.wms.adjustment.application.StockAdjustmentModels;
+import com.nguyentandung.stockflow.wms.stocktaking.application.StocktakingModels;
 import com.nguyentandung.stockflow.wms.transfer.application.StockTransferModels;
 import java.math.BigDecimal;
 import java.util.List;
@@ -9,6 +10,7 @@ import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.cfg.EnumFeature;
@@ -32,6 +34,16 @@ class StockDocumentRequestConfiguration implements WebMvcConfigurer {
                                 .setCoercion(CoercionInputShape.String, CoercionAction.Fail)
                                 .setCoercion(CoercionInputShape.EmptyString, CoercionAction.Fail))
                         .build();
+                var countRequests = strict.rebuild()
+                        .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                        .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .build();
+                for (var type : List.of(StocktakingModels.Create.class, StocktakingModels.Extend.class,
+                        StocktakingModels.Open.class, StocktakingModels.Observe.class,
+                        StocktakingModels.Reason.class, StocktakingModels.Correction.class)) {
+                    json.registerMappersForType(type, mappers ->
+                            json.getSupportedMediaTypes().forEach(media -> mappers.put(media, countRequests)));
+                }
                 for (var type : REQUESTS) {
                     json.registerMappersForType(type, mappers ->
                             json.getSupportedMediaTypes().forEach(media -> mappers.put(media, strict)));

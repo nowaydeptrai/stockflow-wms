@@ -83,6 +83,10 @@ Role assignment grants the permissions listed below. Roles combine by union and 
 | `STOCK_ADJUSTMENT_APPROVE` | ✓ | ✓ |  |  |  |  |
 | `STOCK_ADJUSTMENT_COMPLETE` | ✓ | ✓ |  |  |  |  |
 | `STOCK_ADJUSTMENT_COST_WRITE` | ✓ |  |  |  |  |  |
+| `STOCKTAKING_READ` | ✓ | ✓ | ✓ | ✓ |  |  |
+| `STOCKTAKING_ENTRY` | ✓ | ✓ | ✓ | ✓ |  |  |
+| `STOCKTAKING_REVIEW` | ✓ | ✓ |  |  |  |  |
+| `STOCKTAKING_CORRECTION_REPLACE` | ✓ | ✓ |  |  |  |  |
 | `AUDIT_READ` | ✓ |  |  |  |  |  |
 | `REPORT_READ` | ✓ | ✓ |  |  | ✓ |  |
 
@@ -179,3 +183,17 @@ The stock transfer and adjustment route families share the following matrix. Eve
 ADMIN alone may add, alter or remove a priced adjustment increase, submit or approve a document containing one, or execute its first posting. Exact replay requires current COMPLETE and active scope and returns an operational receipt. VIEWER can read local Inventory movements with INVENTORY_READ and active movement scope. Source identities and source filters require the corresponding document READ and applicable document scope. An adjustment reference additionally requires its movement and document to belong to the same warehouse. ADMIN and ACCOUNTANT may see authorized adjustment costs and reconciliation monetary evidence within scope. [API contract](STOCK_TRANSFER_ADJUSTMENT_API.md)
 
 Final Task 9 acceptance retains this matrix. Posting rechecks live authority after late UUID waits. Purchasing uses current grants for receipt projection, and Sales reservation admission rechecks SALES_ORDER_READ and INVENTORY_RESERVE after waiting for the source. The integrated regression covers a scoped Warehouse Manager's redacted adjustment reconciliation, allowed exact adjustment replay, and denied one-sided transfer replay. [Final acceptance evidence](TASK9_FINAL_ACCEPTANCE_REPORT.md)
+
+### Stocktaking
+
+V41 adds STOCKTAKING_READ, STOCKTAKING_ENTRY, and STOCKTAKING_REVIEW. Every route checks READ and active warehouse scope. ENTRY adds permission to open windows and submit observations. REVIEW permits session creation, reasoned scope extension, and explicit expected-quantity views. The default detail is blind, including for ADMIN. Out-of-scope session IDs return the missing-session response. Stocktaking does not grant adjustment or Inventory cost permissions. [Stocktaking API](STOCKTAKING_API_DESIGN.md)
+
+Phase 10.2 adds STOCKTAKING_CORRECTION_REPLACE for ADMIN and WAREHOUSE_MANAGER. Independent review applies to all roles. Draft generation and replay require current count READ and REVIEW plus adjustment READ and CREATE in the active warehouse. Replacement additionally requires the replacement grant. Existing ADMIN cost-write restrictions apply to increases. [Stocktaking API](STOCKTAKING_API_DESIGN.md)
+
+### Investigation and operational audit
+
+Count investigation requires STOCKTAKING_READ and active warehouse scope. STOCKTAKING_REVIEW permits explicit expected amounts and variance. STOCK_ADJUSTMENT_READ adds correction provenance, and INVENTORY_READ adds links to authorized economic evidence. Scope and artifact ownership govern all references and pagination cursors.
+
+Operational audit requires AUDIT_READ plus the corresponding entity read grant and every active warehouse scope. The audit query returns only allowlisted metadata and resolves ownership from entity rows. [Operational audit API](OPERATIONAL_AUDIT_API.md)
+
+The final Task 10 suite uses the existing count, adjustment, Inventory, warehouse, and audit grants. It exercises blind count entry, independent review, correction and posting replay, and only exposes authorized investigation and audit projections. [Task 10 acceptance](TASK10_FINAL_ACCEPTANCE_REPORT.md)
