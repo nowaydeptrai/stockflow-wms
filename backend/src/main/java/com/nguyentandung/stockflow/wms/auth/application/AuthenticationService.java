@@ -104,15 +104,37 @@ public class AuthenticationService {
     }
 
     @Transactional
+    public void logoutByRefreshToken(String refreshToken) {
+        refreshTokens.revokeBrowserFamily(refreshToken);
+    }
+
+    @Transactional
     public void logoutAll(SessionPrincipal principal) {
+        logoutAll(principal, null);
+    }
+
+    @Transactional
+    public void logoutAll(SessionPrincipal principal, String browserToken) {
         lockSession(principal);
+        if (browserToken != null) {
+            refreshTokens.requireCurrentBrowserToken(principal, browserToken);
+        }
         tokens.revokeAll(principal.userId(), Instant.now());
         audit.record(principal.userId(), "AUTH_LOGOUT_ALL");
     }
 
     @Transactional
     public void changePassword(SessionPrincipal principal, String currentPassword, String newPassword) {
+        changePassword(principal, currentPassword, newPassword, null);
+    }
+
+    @Transactional
+    public void changePassword(SessionPrincipal principal, String currentPassword, String newPassword,
+            String browserToken) {
         User user = lockSession(principal);
+        if (browserToken != null) {
+            refreshTokens.requireCurrentBrowserToken(principal, browserToken);
+        }
         if (!passwords.matches(currentPassword, user.getPasswordHash())) {
             throw new AuthenticationRejected();
         }

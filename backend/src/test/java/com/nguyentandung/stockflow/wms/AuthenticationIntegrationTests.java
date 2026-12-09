@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.Cookie;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -31,7 +32,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest
+@SpringBootTest(properties = "stockflow.security.browser-origin=https://localhost:5173")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class AuthenticationIntegrationTests {
@@ -39,6 +40,11 @@ class AuthenticationIntegrationTests {
     private static final String PASSWORD = "fixture-current-password";
     private static final String NEW_PASSWORD = "fixture-new-password";
     private static final AtomicInteger CLIENTS = new AtomicInteger();
+
+    private static final String BROWSER = AUTH + "/browser";
+    private static final String ORIGIN = "https://localhost:5173";
+    private static final String REFRESH_COOKIE = "__Secure-StockFlowRefresh";
+    private static final String CSRF_COOKIE = "__Secure-StockFlowCSRF";
 
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
@@ -55,6 +61,108 @@ class AuthenticationIntegrationTests {
         client = "192.0.2." + CLIENTS.incrementAndGet();
         userId = jdbc.queryForObject("INSERT INTO users(username,password_hash) VALUES (?,?) RETURNING id",
                 Long.class, username, passwords.encode(PASSWORD));
+    }
+
+    @Test
+    void browserCsrfRejectsCrossOriginAndMissingProof() throws Exception {
+        mvc.perform(get(BROWSER + "/csrf").header("Sec-Fetch-Site", "cross-site"))
+                .andExpect(status().isForbidden()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        Cookie csrf = browserCsrf();
+        var request = browserPost("/login", csrf).header(HttpHeaders.ORIGIN, "https://other.example")
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                        Map.of("username", username, "password", PASSWORD)));
+        mvc.perform(request).andExpect(status().isForbidden());
+        mvc.perform(post(BROWSER + "/refresh").header(HttpHeaders.ORIGIN, ORIGIN)
+                .header("Sec-Fetch-Site", "same-origin").cookie(csrf)).andExpect(status().isForbidden());
+        mvc.perform(browserPost("/refresh", csrf)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void browserLoginRotatesCookieAndRejectsReplayWithoutReturningRefreshSecrets() throws Exception {
+        Cookie csrf = browserCsrf();
+        mvc.perform(browserLogin(csrf, "incorrect")).andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        var first = mvc.perform(browserLogin(csrf, PASSWORD)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refreshToken").doesNotExist())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")).andReturn().getResponse();
+        String setCookie = first.getHeader(HttpHeaders.SET_COOKIE);
+        assertThat(setCookie).contains("Secure", "HttpOnly", "SameSite=Strict", "Path=" + BROWSER, "Max-Age=")
+                .doesNotContain("Domain=");
+        Cookie old = cookie(setCookie);
+        var rotated = mvc.perform(browserPost("/refresh", csrf).cookie(old)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.refreshToken").doesNotExist()).andReturn().getResponse();
+        Cookie replacement = cookie(rotated.getHeader(HttpHeaders.SET_COOKIE));
+        assertThat(replacement.getValue()).isNotEqualTo(old.getValue());
+        var access = access(json.readTree(rotated.getContentAsString()).path("data"));
+        me(access).andExpect(status().isOk());
+        mvc.perform(browserPost("/refresh", csrf).cookie(old)).andExpect(status().isUnauthorized());
+        me(access).andExpect(status().isUnauthorized());
+        assertThat(audits("AUTH_REFRESH_REUSE")).isEqualTo(1);
+    }
+
+    @Test
+    void browserLogoutWorksWithoutBearerAndLogoutAllRequiresMatchingCookie() throws Exception {
+        Cookie csrf = browserCsrf();
+        var first = mvc.perform(browserLogin(csrf, PASSWORD)).andExpect(status().isOk()).andReturn().getResponse();
+        var firstAccess = access(json.readTree(first.getContentAsString()).path("data"));
+        var firstRefresh = cookie(first.getHeader(HttpHeaders.SET_COOKIE));
+        var second = mvc.perform(browserLogin(csrf, PASSWORD)).andExpect(status().isOk()).andReturn().getResponse();
+        var secondAccess = access(json.readTree(second.getContentAsString()).path("data"));
+        var secondRefresh = cookie(second.getHeader(HttpHeaders.SET_COOKIE));
+        mvc.perform(browserPost("/logout-all", csrf).cookie(firstRefresh)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + secondAccess)).andExpect(status().isUnauthorized());
+        mvc.perform(browserPost("/logout", csrf).cookie(firstRefresh)).andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, org.hamcrest.Matchers.containsString("Max-Age=0")));
+        me(firstAccess).andExpect(status().isUnauthorized());
+        me(secondAccess).andExpect(status().isOk());
+        var legacy = login();
+        mvc.perform(browserPost("/logout-all", csrf).cookie(secondRefresh)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + secondAccess)).andExpect(status().isOk());
+        me(secondAccess).andExpect(status().isUnauthorized());
+        me(access(legacy)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void browserPasswordChangeRevokesBrowserAndLegacySessions() throws Exception {
+        Cookie csrf = browserCsrf();
+        var browser = mvc.perform(browserLogin(csrf, PASSWORD)).andExpect(status().isOk()).andReturn().getResponse();
+        var bearer = access(json.readTree(browser.getContentAsString()).path("data"));
+        var legacy = login();
+        mvc.perform(browserPost("/change-password", csrf).cookie(cookie(browser.getHeader(HttpHeaders.SET_COOKIE)))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                        Map.of("currentPassword", PASSWORD, "newPassword", NEW_PASSWORD))))
+                .andExpect(status().isOk());
+        me(bearer).andExpect(status().isUnauthorized());
+        me(access(legacy)).andExpect(status().isUnauthorized());
+        loginWith(username, NEW_PASSWORD).andExpect(status().isOk());
+    }
+
+    private Cookie browserCsrf() throws Exception {
+        var response = mvc.perform(get(BROWSER + "/csrf").header("Sec-Fetch-Site", "same-origin"))
+                .andExpect(status().isOk()).andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
+                .andReturn().getResponse();
+        Cookie csrf = cookie(response.getHeader(HttpHeaders.SET_COOKIE));
+        assertThat(csrf.getName()).isEqualTo(CSRF_COOKIE);
+        assertThat(json.readTree(response.getContentAsString()).path("data").path("csrfToken").asText())
+                .isEqualTo(csrf.getValue());
+        return csrf;
+    }
+
+    private MockHttpServletRequestBuilder browserPost(String route, Cookie csrf) {
+        return post(BROWSER + route).with(request -> { request.setRemoteAddr(client); return request; })
+                .header(HttpHeaders.ORIGIN, ORIGIN).header("Sec-Fetch-Site", "same-origin")
+                .header("X-StockFlow-CSRF", csrf.getValue()).cookie(csrf);
+    }
+
+    private MockHttpServletRequestBuilder browserLogin(Cookie csrf, String password) {
+        return browserPost("/login", csrf).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("username", username, "password", password)));
+    }
+
+    private Cookie cookie(String setCookie) {
+        String[] pair = setCookie.split(";", 2)[0].split("=", 2);
+        return new Cookie(pair[0], pair[1]);
     }
 
     @Test

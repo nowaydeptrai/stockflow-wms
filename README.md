@@ -1,11 +1,13 @@
 # StockFlow WMS
 
-[![Version](https://img.shields.io/badge/version-v0.11.0-blue)](backend/docs/TASK11_RELEASE_MANIFEST.md)
-[![Tests](https://img.shields.io/badge/v0.11.0_tests-437_passed-brightgreen)](backend/docs/TASK11_FINAL_ACCEPTANCE_REPORT.md)
+[![Candidate](https://img.shields.io/badge/candidate-v0.12.0--rc.1-brown)](frontend/docs/TASK12_RELEASE_MANIFEST.md)
+[![Acceptance](https://img.shields.io/badge/Task_12-frontend_acceptance-gray)](frontend/docs/TASK12_FINAL_ACCEPTANCE_REPORT.md)
 
 StockFlow WMS is a warehouse management backend for a single company operating multiple warehouses. It tracks stock from purchase receipt and valuation through reservation, sales issue, stocktaking correction, and reporting.
 
-**Verified v0.11.0 release:** 437 automated tests passed, plus 24 Newman requests and assertions. The backend exposes 134 business endpoints and 154 v1 handlers, with 48 application tables, 42 Flyway migrations, six roles, and 76 permissions.
+**Current local frontend candidate: v0.12.0-rc.1 (unpublished).** Task 12 adds the authenticated operational workspace, 23 module routes, dashboard, eight reports and CSV variants, and administration. The API reconciliation covers 134 business, 14 administration, six original authentication handlers and six browser adapters (160 total). PostgreSQL remains V42 with 48 application tables, six roles and 76 permissions. See the [final frontend acceptance report](frontend/docs/TASK12_FINAL_ACCEPTANCE_REPORT.md), [release manifest](frontend/docs/TASK12_RELEASE_MANIFEST.md) and [draft release notes](RELEASE_NOTES_v0.12.0.md).
+
+The published v0.11.0 backend record remains historical: 437 tests plus 24 Newman checks. Task 12's accepted backend baseline is 441 regressions; the final frontend report distinguishes inherited evidence from newly executed verification.
 
 ## Business workflows
 
@@ -116,4 +118,4 @@ The broad dashboard completed 30 of 30 requests at a 5.00 s median and 5.18 s P9
 
 ## Roadmap
 
-v0.11.0 completes the business backend milestone. The frontend is a React/Vite scaffold. Next are the frontend application, production hardening and deployment, then system acceptance for v1.0.0. Supplier returns, customer returns, and posted-document reversal remain conditional v1.0.0 launch requirements.
+Task 12 completes the frontend acceptance milestone as an unpublished local release candidate. Task 13 production infrastructure and deployment require separate owner approval, followed by system acceptance for v1.0.0. Supplier returns, customer returns, and posted-document reversal remain conditional v1.0.0 launch requirements. Operational recovery restrictions and infrastructure gates are documented in the candidate acceptance report.

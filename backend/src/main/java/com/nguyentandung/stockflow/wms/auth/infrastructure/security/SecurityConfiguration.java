@@ -61,6 +61,9 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/browser/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/browser/login",
+                                "/api/v1/auth/browser/refresh", "/api/v1/auth/browser/logout").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(unauthorized)
@@ -91,7 +94,8 @@ class SecurityConfiguration {
 
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
-        var filter = new CorsFilter(source);
+        var filter = new CorsFilter(request -> request.getRequestURI().startsWith(request.getContextPath() + "/api/v1/auth/browser/")
+                ? null : source.getCorsConfiguration(request));
         filter.setCorsProcessor(new DefaultCorsProcessor() {
             @Override
             protected void rejectRequest(ServerHttpResponse response) throws IOException {

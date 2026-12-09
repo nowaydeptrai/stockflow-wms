@@ -1,0 +1,30 @@
+import {type FormEvent} from 'react'
+import {ReferencePicker,LocationPicker,BatchPicker} from '../catalog/Lookup'
+import {useWarehouseScope} from '../../app/warehouse-scope'
+import {Button,Input,Select} from '../../shared/ui/controls'
+import {heading} from '../inventory/contracts'
+import {correctionAllowed,fieldAllowed,finance,groupAllowed,reports,type ReportKind} from './contracts'
+const options:Record<string,string[]>={availabilityStatus:['AVAILABLE','UNAVAILABLE'],movementType:['RECEIPT','ISSUE','TRANSFER_OUT','TRANSFER_IN','ADJUSTMENT'],direction:['IN','OUT'],dateBasis:['CREATED_AT','POSTED_AT'],mode:['FULL','TARGETED'],expiryStatus:['EXPIRED','EXPIRING','OUTSIDE_HORIZON','UNDATED'],bucket:['DAY','MONTH']}
+export function ReportFilters({kind,grants,initial,submit}:{kind:ReportKind|'dashboard';grants:string[];initial:Record<string,string>;submit:(event:FormEvent<HTMLFormElement>)=>void}){
+ const scope=useWarehouseScope()
+ const fields:string[]=kind==='dashboard'?['from','to','bucket','horizonDays','includeFinancial','includeCorrections']:[...reports[kind].fields]
+ const groups=kind==='dashboard'?[]:[...reports[kind].groups].filter(g=>groupAllowed(kind,g,grants))
+ return <form className="catalog-filters" onSubmit={submit}>
+ {groups.length>0&&<label>Group by<Select aria-label="Group by" name="groupBy" defaultValue={initial.groupBy??groups[0]}>{groups.map(v=><option key={v}>{v}</option>)}</Select></label>}
+ {fields.filter(field=>fieldAllowed(field,grants)).map(field=>{
+  if(field==='includeFinancial'&&!finance(kind,grants)||field==='includeCorrections'&&!correctionAllowed(grants))return null
+  if(field.startsWith('include'))return <label key={field}><input type="checkbox" name={field} value="true" defaultChecked={initial[field]==='true'}/>{heading(field)}</label>
+  if(field==='productId'||field==='supplierId'||field==='customerId')return <ReferencePicker key={field} name={field} label={heading(field)} resource={field==='productId'?'products':field==='supplierId'?'suppliers':'customers'} optional value={initial[field]}/>
+  if(field==='categoryId')return <ReferencePicker key={field} name={field} label={heading(field)} resource="categories" optional value={initial[field]}/>
+  if(field==='locationId')return <LocationPicker key={field} name={field} label={heading(field)} warehouse={scope.selection} optional value={initial[field]}/>
+  if(field==='batchId')return <BatchPicker key={field} name={field} label={heading(field)} warehouse={scope.selection} optional value={initial[field]}/>
+  let values=options[field]
+  if(field==='status')values=kind==='stocktaking'?['OPEN','COMPLETED','CANCELLED']:['DRAFT','PENDING_APPROVAL','CONFIRMED','COMPLETED','CANCELLED']
+  if(field==='dateBasis')values=values.filter(v=>v!=='POSTED_AT'||grants.includes(kind==='purchasing'?'GOODS_RECEIPT_READ':'GOODS_ISSUE_READ'))
+  if(values)return <label key={field}>{heading(field)}<Select name={field} aria-label={heading(field)} defaultValue={initial[field]??''}><option value="">{field==='bucket'?'DAY when dates selected':'Default / all'}</option>{values.map(v=><option key={v}>{v}</option>)}</Select></label>
+  return <label key={field}>{heading(field)}<Input name={field} defaultValue={initial[field]} type={field==='from'||field==='to'?'date':'text'} required={kind==='inventory-movements'&&field.startsWith('posted')||kind==='batches'&&field==='horizonDays'} pattern={field.endsWith('Id')?'[1-9][0-9]*':undefined} placeholder={field.startsWith('posted')?'2026-12-09T00:00:00+07:00':field==='horizonDays'?'0–366 days; explicit horizon':''}/></label>
+ })}
+ {kind!=='dashboard'&&<label>Rows per page<Select name="limit" aria-label="Rows per page" defaultValue={initial.limit??'20'}>{[20,50,100].map(v=><option key={v}>{v}</option>)}</Select></label>}
+ <Button type="submit">Apply report filters</Button>
+ </form>
+}

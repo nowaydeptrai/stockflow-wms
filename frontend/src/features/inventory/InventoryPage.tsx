@@ -1,0 +1,112 @@
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { useAuth } from '../auth/auth-context'
+import { useWarehouseScope } from '../../app/warehouse-scope'
+import { useCatalogRead } from '../catalog/read'
+import { ReadFeedback } from '../catalog/ReadFeedback'
+import { int64 } from '../../shared/api/numbers'
+import { query } from '../catalog/contracts'
+import { Button, Card, EmptyState, Input, Notification, PageHeader, Pagination, Select, Table, Unauthorized } from '../../shared/ui/controls'
+import {ReferencePicker,LocationPicker,BatchPicker} from '../catalog/Lookup'
+import { heading, inventoryPage, inventoryPath, inventoryRow, inventoryViews, type InventoryRow, type InventoryView } from './contracts'
+
+function valueCell(value: InventoryRow[string], key: string): ReactNode {
+  if (value === null) return key === 'expiresOn' ? 'No expiry date recorded' : key === 'batchId' ? 'No batch' : key === 'conversion' ? 'Historical conversion evidence unavailable' : '—'
+  if (typeof value === 'object') return <dl>{Object.entries(value).map(([name,v]) => <div key={name}><dt>{heading(name)}</dt><dd>{valueCell(v,name)}</dd></div>)}</dl>
+  return value ?? 'Not provided'
+}
+
+export function InventoryPage({ module }: { module: 'inventory-balances' | 'inventory-movements' | 'batches' }) {
+  const { state } = useAuth()
+  const grants = state.status === 'authenticated' ? state.user.permissions : []
+  const scope = useWarehouseScope()
+  const [params] = useSearchParams()
+  const requested = params.get('view')
+  const view: InventoryView = module === 'inventory-balances' && (requested === 'availability' || requested === 'valuations') ? requested : module
+  if (view === 'valuations' && !(grants.includes('INVENTORY_READ') && grants.includes('INVENTORY_COST_READ'))) return <Unauthorized />
+  return <><PageHeader title={inventoryViews[view].title} />
+    {module === 'inventory-balances' && <nav className="catalog-actions" aria-label="Inventory views">
+      <Link to="/workspace/inventory-balances">Balances</Link><Link to="/workspace/inventory-balances?view=availability">Availability</Link>
+      {grants.includes('INVENTORY_COST_READ') && <Link to="/workspace/inventory-balances?view=valuations">Valuation</Link>}
+    </nav>}
+    {scope.status === 'loading' ? <p role="status">Checking warehouse scope…</p> :
+      scope.status !== 'ready' || !scope.selection || scope.selection === 'all' ?
+        <EmptyState>Select an active authorized warehouse to view inventory.</EmptyState> :
+        <InventoryResults key={view + scope.selection + JSON.stringify(state)} view={view} warehouse={scope.selection} />}
+  </>
+}
+
+function InventoryResults({ view, warehouse }: { view: InventoryView; warehouse: string }) {
+  const { state } = useAuth()
+  const scope = useWarehouseScope()
+  const [params, setParams] = useSearchParams()
+  const [filters, setFilters] = useState<Record<string,string>>(() => Object.fromEntries(inventoryViews[view].filters.flatMap(field => params.get(field) ? [[field,params.get(field)!]] : [])))
+  const [page, setPage] = useState(0)
+  const [error, setError] = useState('')
+  const definition = inventoryViews[view]
+  const id = params.get('id')
+  const token = scope.query(view)
+  const canRequest = view !== 'availability' || Boolean(filters.productId)
+  const path = id && view !== 'availability' && view !== 'valuations' ? `${inventoryPath(view)}/${id}` as const :
+    canRequest ? query(inventoryPath(view), { ...filters, warehouseId: warehouse, page, size:20 }) : null
+  const result = useCatalogRead(path, token?.key[3] ?? 0, data => id ?
+    { rows: [inventoryRow(data, definition.fields)], total: 1n } : inventoryPage(data, definition.fields))
+  if (id && result.data?.rows.some(row => row.warehouseId && row.warehouseId !== warehouse)) {
+    return <EmptyState>This record belongs to a different warehouse. Select its authorized warehouse to continue.</EmptyState>
+  }
+  const sourcePermissions: Record<string,string> = { PURCHASE_ORDER:'PURCHASE_ORDER_READ', GOODS_RECEIPT:'GOODS_RECEIPT_READ',
+    SALES_ORDER:'SALES_ORDER_READ', GOODS_ISSUE:'GOODS_ISSUE_READ', STOCK_TRANSFER:'STOCK_TRANSFER_READ', STOCK_ADJUSTMENT:'STOCK_ADJUSTMENT_READ' }
+  const grants = state.status === 'authenticated' ? state.user.permissions : []
+  const fields = definition.filters.filter(field => !['sourceType','sourceId','sourceLineId','postingKey'].includes(field) ||
+    Object.values(sourcePermissions).some(permission => grants.includes(permission)))
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const values: Record<string,string> = Object.fromEntries([...new FormData(event.currentTarget)].map(([key,v]) => [key,String(v)]).filter(([,v])=>v !== ''))
+    try {
+      for (const [key,v] of Object.entries(values)) if (key.endsWith('Id')) {
+        if (!/^[1-9]\d*$/.test(v)) throw new Error('Enter positive identifiers.')
+        int64(v)
+      }
+      if (values.productId && values.sku) throw new Error('Choose a product ID or SKU.')
+      if (Boolean(values.postedFrom) !== Boolean(values.postedBefore)) throw new Error('Provide both movement timestamps.')
+      if (values.postedFrom) {
+        const duration=Date.parse(values.postedBefore)-Date.parse(values.postedFrom)
+        if (!(duration>0 && duration<=366*86400000)) throw new Error('Use a positive movement window of at most 366 days.')
+      }
+      if (values.sourceId && !values.sourceType || values.sourceLineId && !values.sourceId) throw new Error('Complete the source selectors.')
+      setFilters(values); setPage(0); setError('')
+    } catch(failure) {setError(failure instanceof Error ? failure.message : 'Check filters.')}
+  }
+  function open(rowId: string) { const next=new URLSearchParams(params); next.set('id',rowId); setParams(next) }
+  return <>
+    {id ? <Button className="secondary" onClick={()=>{const next=new URLSearchParams(params);next.delete('id');setParams(next)}}>Back to list</Button> :
+      <Card><form className="catalog-filters" onSubmit={apply}>
+        {fields.map(field=>field==='productId'?<ReferencePicker key={field} name={field} label={heading(field)} resource="products" optional={view!=='availability'} value={filters[field]}/>:field==='locationId'?<LocationPicker key={field} name={field} label={heading(field)} warehouse={warehouse} optional value={filters[field]}/>:field==='batchId'?<BatchPicker key={field} name={field} label={heading(field)} warehouse={warehouse} optional value={filters[field]}/>:<label key={field}>{heading(field)}
+          {field==='movementType' || field==='direction' || field==='sourceType' ? <Select name={field}>
+            <option value="">Any</option>
+            {(field==='movementType' ? ['RECEIPT','ISSUE','TRANSFER_OUT','TRANSFER_IN','ADJUSTMENT'] :
+              field==='direction' ? ['IN','OUT'] : Object.keys(sourcePermissions).filter(type=>grants.includes(sourcePermissions[type]))).map(v=><option key={v}>{v}</option>)}
+          </Select> : <Input name={field} defaultValue={filters[field]}
+            placeholder={field.startsWith('posted') ? '2026-12-01T00:00:00+07:00' : undefined} />}
+        </label>)}
+        {definition.sorts.length>0 && <label>Sort<Select name="sort"><option value="">Default</option>
+          {definition.sorts.map(sort=><option key={sort}>{sort}</option>)}</Select></label>}
+        <Button type="submit">Apply filters</Button>
+      </form></Card>}
+    {error && <Notification error>{error}</Notification>}
+    {view==='availability' && <p>Available quantity is physical minus reserved. Allocation eligibility is checked separately.</p>}
+    {view==='valuations' && <p>Persisted VND valuation pools. An empty result does not establish a zero value.</p>}
+    {!canRequest ? <EmptyState>Choose a product to look up availability.</EmptyState> :
+      !result.data ? <ReadFeedback error={result.error} retry={result.refresh}/> :
+      result.data.rows.length===0 ? <EmptyState>No authorized records match these filters.</EmptyState> :
+      <><Table aria-label={definition.title}><thead><tr>{definition.fields.map(field=><th key={field} scope="col">{heading(field)}</th>)}</tr></thead>
+        <tbody>{result.data.rows.map((row,index)=><tr key={String(row.id ?? index)}>{definition.fields.map(field=><td key={field}>
+          {field==='id' && typeof row.id==='string' ? <Button className="secondary" onClick={()=>open(row.id as string)}>{row.id}</Button> :
+            field==='productId' && grants.includes('PRODUCT_READ') ? <Link to={'/workspace/products?id='+row.productId}>{valueCell(row[field],field)}</Link> :
+              valueCell(row[field],field)}
+        </td>)}</tr>)}</tbody></Table>
+        {id && view==='batches' && grants.includes('INVENTORY_READ') && <Link to={'/workspace/inventory-balances?batchId='+id}>Related balances in selected warehouse</Link>}
+      </>}
+    {!id && result.data && <Pagination page={page} hasNext={BigInt((page+1)*20)<result.data.total} change={setPage}/>}
+  </>
+}

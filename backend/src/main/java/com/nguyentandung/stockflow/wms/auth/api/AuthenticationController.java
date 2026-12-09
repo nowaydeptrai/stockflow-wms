@@ -74,7 +74,7 @@ class AuthenticationController {
         return ApiResponse.success("Password changed", null);
     }
 
-    private void requirePasswordInput(String password) {
+    static void requirePasswordInput(String password) {
         if (password == null || password.isEmpty() || password.length() > 256) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }

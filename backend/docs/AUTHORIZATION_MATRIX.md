@@ -260,3 +260,7 @@ Admitted rows still require the selector and projection grants documented above.
 ### Phase 11.8 release acceptance
 
 The integrated isolated journey confirms independent reviewer variance, blind CSV omission and same-snapshot report reads. A one-warehouse caller cannot include a cross-warehouse transfer leg in Dashboard trends or select its foreign destination. The six-role and partial-grant audit remains the source for route admissions and revocation coverage. [Final acceptance](TASK11_FINAL_ACCEPTANCE_REPORT.md)
+
+### Browser session transport
+
+Phase 12.1 adds browser login, refresh, CSRF and revocation transport. Those handlers reuse the existing authority and session checks. Browser logout-all and password change require the access bearer and a current refresh cookie from its session family. Business endpoints still accept bearer credentials, evaluate live grants and enforce active warehouse scope. Cookie-only requests receive no business authorization. [Browser authentication contract](API_AUTHENTICATION.md#phase-121-browser-adapter).

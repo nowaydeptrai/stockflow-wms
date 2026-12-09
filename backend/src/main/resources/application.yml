@@ -41,3 +41,4 @@ stockflow:
       clock-skew: ${JWT_CLOCK_SKEW:30s}
     bcrypt-strength: ${BCRYPT_STRENGTH:12}
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+    browser-origin: ${BROWSER_AUTH_ORIGIN:}

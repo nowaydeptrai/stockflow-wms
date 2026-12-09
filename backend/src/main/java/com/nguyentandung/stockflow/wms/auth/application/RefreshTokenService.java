@@ -57,6 +57,28 @@ class RefreshTokenService {
         return new Rotated(user, issue(user, previous.getFamilyId(), previous.getExpiresAt()));
     }
 
+    void revokeBrowserFamily(String tokenValue) {
+        String hash = hash(tokenValue);
+        tokens.findOwner(hash).ifPresent(userId -> {
+            users.lockById(userId).orElseThrow(AuthenticationRejected::new);
+            Instant now = Instant.now();
+            tokens.findByTokenHash(hash).filter(token -> token.getExpiresAt().isAfter(now)).ifPresent(token -> {
+                if (tokens.revokeFamily(userId, token.getFamilyId(), now) > 0) {
+                    audit.record(userId, "AUTH_LOGOUT");
+                }
+            });
+        });
+    }
+
+    void requireCurrentBrowserToken(SessionPrincipal principal, String tokenValue) {
+        var token = tokens.findByTokenHash(hash(tokenValue)).orElseThrow(AuthenticationRejected::new);
+        if (token.getUser().getId() != principal.userId() || !token.getFamilyId().equals(principal.familyId())
+                || token.getRevokedAt() != null || token.getRotatedAt() != null
+                || !token.getExpiresAt().isAfter(Instant.now())) {
+            throw new AuthenticationRejected();
+        }
+    }
+
     private Issued issue(User user, UUID family, Instant expiresAt) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);

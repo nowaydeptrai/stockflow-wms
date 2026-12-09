@@ -16,3 +16,18 @@ The login and refresh payload fields are `accessToken`, `tokenType`, `accessToke
 HTTP 400 indicates invalid request input. HTTP 401 covers invalid credentials, unusable accounts, and invalid or revoked access and refresh tokens. HTTP 403 indicates a denied request, including disallowed cross-origin requests. HTTP 429 indicates the source has exceeded its login or refresh limit.
 
 `warehouseScope` is an additive field on `/me` and the `user` object in login and refresh. It contains `globalAccess` and a sorted `warehouseIds` list of accessible active warehouses. For users with no eligible assignments, the list is empty. Current roles and effective permission codes reflect committed database state.
+
+## Phase 12.1 browser adapter
+
+Browser clients use same-origin HTTPS under /api/v1/auth/browser. BROWSER_AUTH_ORIGIN is the exact permitted HTTPS origin. The dev profile defaults to https://localhost:5173. All six original /api/v1/auth handlers and their contracts remain available. The browser continues using GET /api/v1/auth/me with the access bearer.
+
+| Browser path | Method | Contract |
+| --- | --- | --- |
+| /csrf | GET | A same-origin Fetch Metadata request issues or renews a 10-minute HttpOnly CSRF cookie and returns data.csrfToken. |
+| /login | POST | Existing username/password JSON and login rate limiter. Issues browser refresh cookie and returns accessToken, tokenType, accessTokenExpiresAt and user. Revokes the previous browser family on account replacement. |
+| /refresh | POST | Rotates the current refresh cookie with the existing service and returns the same browser session fields. Terminal 401 clears browser cookies. |
+| /logout | POST | Revokes the cookie's refresh family, including a rotated predecessor within its expiration, and clears both cookies. Accepts an absent refresh cookie for idempotent sign-out. |
+| /logout-all | POST | Requires a valid access bearer and a current cookie from the same session family. Revokes all sessions for that account and clears both cookies. |
+| /change-password | POST | Same matching session requirement and existing password request contract. Password change revokes the account's sessions and clears both cookies. |
+
+POST requests require exact Origin, Sec-Fetch-Site: same-origin, and a matching X-StockFlow-CSRF proof. The cookies are Secure, HttpOnly, host-only, SameSite=Strict and scoped to /api/v1/auth/browser. The refresh cookie's Max-Age is bounded by the existing absolute family expiry. Browser responses omit raw refresh credentials and apply no-store. The browser adapter has no credentialed CORS. Browser authentication is disabled if no browser origin is configured, outside the dev profile default.

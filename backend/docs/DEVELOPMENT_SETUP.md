@@ -1,5 +1,7 @@
 # Development authentication
 
+For the unpublished Task 12 frontend candidate, see [final acceptance](../../frontend/docs/TASK12_FINAL_ACCEPTANCE_REPORT.md) and [release manifest](../../frontend/docs/TASK12_RELEASE_MANIFEST.md). Existing local environments and keys must be reused. No production infrastructure is installed by this candidate.
+
 Use a currently patched Java 21 distribution, set `JAVA_HOME` to its root and verify it with `& "$env:JAVA_HOME\bin\java.exe" -version`. The development Compose ports publish on `127.0.0.1`. To apply the local-only database binding to a container started with older settings, run `docker compose up -d --no-deps postgres` and retain the existing named volume.
 
 ## Start the development backend
@@ -83,3 +85,37 @@ Invoke-RestMethod -Uri "$baseUrl/api/v1/permissions" -Headers $headers
 ```
 
 Use separate migration and runtime PostgreSQL credentials for production. Restrict network access, keep the database private and leave bootstrap disabled after setup. Keep at least two independently managed administrators and document an audited recovery path for temporary lockouts or exceptional database maintenance.
+
+## Phase 12.1 local browser development
+
+Use the existing PostgreSQL service and the matching ignored root .env. The backend startup script reads only DB_PASSWORD from that file when the process has no value. Explicit shell environment variables take precedence. Supply a single-line literal password, optionally surrounded by a matching pair of quotes. The script does not evaluate dotenv values as shell code. It uses the existing local JWT key files when no key paths were provided, restores the original process environment on exit and passes UTC to the JVM so JDBC works on hosts whose timezone alias PostgreSQL rejects.
+
+From the repository root in PowerShell:
+
+```powershell
+.\backend\run-dev.ps1
+```
+
+In a second PowerShell terminal with Node 24 LTS:
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+Open https://localhost:5173. The local certificate is self-signed. Use local-only trust or the loopback test browser's explicit certificate override. Browser authentication is bound to this exact origin. For a production deployment configure BROWSER_AUTH_ORIGIN to the public HTTPS origin, terminate TLS at a trusted ingress, set HSTS there, forward /api to the backend and keep the backend inaccessible from the public network. Do not enable browser auth across origins.
+
+Verify frontend source with npm run typecheck, npm run lint, npm test, npm run build, and npm run test:e2e. Playwright uses the installed Edge channel. For live verification, configure STOCKFLOW_TEST_USERNAME and STOCKFLOW_TEST_PASSWORD in the terminal from your local credential provider and run npm run test:e2e -- --grep "live login" from frontend while the backend serves the updated source and port 5173 is free. The fresh browser context creates and revokes its own verification family. Trace, video and screenshots are disabled for credential-bearing tests.
+
+## Final frontend release-candidate verification
+
+Use Node 24 with installed Edge, Docker and the existing JDK/key setup. From the repository root, after `npm run build` in frontend:
+
+```powershell
+./frontend/scripts/verify-release-integrations.ps1
+```
+
+This runs nine authenticated production-build journeys on disposable PostgreSQL V42, backend 18083 and HTTPS 5175, generates credentials in process, revokes verification sessions and removes resources. Keep those ports free. It does not mutate the persistent database. Do not run heavy compilation alongside controlled performance sampling. The 47-fingerprint read-only checker is `frontend/scripts/verify-reports-preservation.ps1`; retain its accepted audit exclusion and baseline. Do not repeat the owner's already-revoked persistent report verification.
+
+For production preview on the accepted local origin, use `npm run preview -- --host localhost --port 5173` from frontend, with the existing backend on 8080 and 5173 free. For deterministic production Edge regression use the direct Node command and environment switches in the final acceptance report. Trusted public TLS, HSTS, secrets, network isolation, backup/restore, monitoring and load acceptance belong to separately approved Task 13; the candidate does not configure them.

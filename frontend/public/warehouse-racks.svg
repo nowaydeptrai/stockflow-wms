@@ -1,0 +1,30 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 900">
+<title>Warehouse aisle with steel pallet racks</title>
+<defs>
+ <g id="box"><path fill="#ad8253" d="M0 18 41 0l80 13-38 21z"/><path fill="#cfac79" d="M0 18 83 34v70L0 87z"/><path fill="#846441" d="m83 34 38-21v68l-38 23z"/><path fill="#e0c394" d="m31 25 13 2v29l-13-3z"/><path fill="#eee5d6" d="m8 58 35 7v14L8 72z"/><path stroke="#42464b" d="m13 61v9m4-8v9m4-8v8m5-7v8m5-7v8m4-7v8"/></g>
+ <g id="pallet"><path fill="#876848" d="m0 0 162 22 49-20v13l-50 23L0 16z"/><path fill="#b18a5a" d="m0 0 53-20L211 2l-49 20z"/><path fill="#3c3832" d="m24 8 31 4v9l-31-4zm79 12 31 4v9l-31-4z"/></g>
+</defs>
+<path fill="#34393d" d="M0 0h960v900H0z"/>
+<path fill="#565c60" d="M0 0h960v95L555 370h-90L0 95z"/>
+<path fill="#757b7e" d="M0 900V641l459-247h115l386 221v285z"/>
+<path fill="#929698" d="m176 900 310-448h51l235 448z"/>
+<path fill="#51585c" d="m0 155 470 233v13L0 177zm960 2L552 389v12l408-225z"/>
+<path fill="#b8bbba" d="m330 32 317 2-28 21H361zm89 90h166l-14 11H434zm40 62h100l-12 9h-78zm22 49h60l-8 6h-45z"/>
+<path fill="#deddd3" d="m374 53 223 1-8 6H385zm69 78h115l-5 4H449zm29 60h70l-4 4h-63z"/>
+<path fill="#6a7073" d="M456 320h105v151H456z"/><path fill="#42484d" d="M479 351h58v112h-58z"/>
+<path fill="#34383b" d="M0 143 455 380v132L0 756zm960-35L564 378v127l396 214z"/>
+<path fill="#5b6267" d="M0 262 457 416v9L0 282zm0 219 457-14v10L0 508zm0 237 457-213v9L0 744zm960-495L561 416v9l399-181zm0 257-399-13v9l399 30zm0 214L561 506v10l399 204z"/>
+<use href="#pallet" transform="translate(30 453) scale(1.28 .88)"/><use href="#box" transform="translate(29 316) scale(1.22 1.37)"/>
+<use href="#box" transform="translate(149 351) scale(.82 .92)"/><use href="#box" transform="translate(230 377) scale(.62 .66)"/>
+<use href="#pallet" transform="translate(28 668) scale(1.05 .72)"/><use href="#box" transform="translate(40 548) scale(1.15 1.12)"/>
+<use href="#box" transform="translate(142 560) scale(.72 .73)"/><use href="#box" transform="translate(325 410) scale(.39 .5)"/>
+<use href="#pallet" transform="translate(744 421) scale(.95 .85)"/><use href="#box" transform="translate(745 310) scale(.85 1.12)"/>
+<use href="#box" transform="translate(831 295) scale(.98 1.24)"/><use href="#box" transform="translate(642 387) scale(.56 .68)"/>
+<use href="#box" transform="translate(798 544) scale(.99 .98)"/><use href="#box" transform="translate(708 524) scale(.83 .71)"/>
+<path fill="#70787d" d="M74 177h18v558H74zm235 139h10v256h-10zm99 45h6v169h-6zm176 4h7v163h-7zm91-66h11v268h-11zm218-152h17v575h-17z"/>
+<path fill="#a68b66" d="m0 482 457-15v7L0 494zm960-3-399-12v8l399 17z"/>
+<path fill="#d9be98" d="M79 481h44v27H79zm774 1h45v27h-45z"/>
+<text x="85" y="499" font-family="monospace" font-size="13" fill="#25282b">A-07</text><text x="859" y="500" font-family="monospace" font-size="13" fill="#25282b">B-07</text>
+<path fill="#c19a65" d="m256 868 205-358 7-4-194 362zm454 0L559 513l-8-5 142 360z"/>
+<path fill="#666c70" d="m349 900 147-396h5L366 900zm253 0-70-396h5l83 396z"/>
+</svg>
