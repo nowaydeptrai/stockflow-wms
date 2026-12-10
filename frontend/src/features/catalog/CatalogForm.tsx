@@ -15,7 +15,7 @@ function EditorField({ field, row, canSee, error }: { field: Field; row: Row | n
   const control = { name: field.key, 'aria-invalid': Boolean(error), 'aria-describedby': error ? field.key + '-error' : undefined }
   if (field.reference) return <ReferencePicker name={field.key} label={field.label} resource={field.reference}
     value={initial} optional={field.optional} excluded={field.key === 'parentId' ? String(row?.id ?? '') : undefined}
-    invalid={Boolean(error)} />
+    invalid={Boolean(error)} describedBy={error ? field.key + '-error' : undefined} />
   if (field.type === 'check') return <label className="catalog-check">
     <Input {...control} type="checkbox" defaultChecked={value === true} />{field.label}
   </label>
@@ -81,7 +81,7 @@ export function CatalogForm({ resource, row, path, fixedProduct, close, saved, r
       <Button onClick={() => { if (blocker.state === 'blocked') blocker.proceed(); close() }}>Discard changes</Button>{' '}
       <Button className="secondary" onClick={() => { setDiscard(false); if (blocker.state === 'blocked') blocker.reset() }}>Keep editing</Button>
     </div>}
-    <form onSubmit={save} onChange={() => setDirty(true)}>
+    <form onSubmit={save} onChange={event => { if(event.target instanceof HTMLInputElement && event.target.type==='search')return; setDirty(true) }}>
       <fieldset disabled={busy || discard || blocker.state === 'blocked'} className="catalog-fields">
         {fields.map(field => <div key={field.key}>
           <EditorField field={field} row={row} canSee={!field.read || grants.includes(field.read)} error={fieldsError[field.key]} />

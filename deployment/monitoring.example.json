@@ -1,0 +1,12 @@
+{
+  "interval_seconds": 30,
+  "consecutive_failures": 2,
+  "memory_limit_percent": 85,
+  "aggregate_memory_mib": 1000,
+  "aggregate_cpu_percent": 180,
+  "hikari_utilization": 0.8,
+  "http_mean_ms": 1000,
+  "http_error_rate": 0.05,
+  "minimum_requests": 20,
+  "disk_free_gib": 2
+}

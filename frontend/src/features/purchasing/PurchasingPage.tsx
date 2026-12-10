@@ -1,3 +1,4 @@
+import { DocumentDetail, DocumentList, WorkflowEvidence } from './DocumentView'
 import {ReferencePicker,Lookup,OrderPicker} from '../catalog/Lookup'
 import { useState,type FormEvent } from 'react'
 import { Link,useSearchParams } from 'react-router'
@@ -17,10 +18,10 @@ export function PurchasingPage({kind}:{kind:Kind}){
  const {state}=useAuth()
  const scope=useWarehouseScope()
  if(state.status!=='authenticated'||!state.user.permissions.includes(prefixes[kind]+'_READ'))return <Unauthorized/>
- if(!scope.selection||scope.selection==='all')return <EmptyState>Select an active authorized warehouse to work with purchasing documents.</EmptyState>
+ if(!scope.selection||scope.selection==='all')return <><PageHeader title={kind==='purchase-orders'?'Purchase orders':'Goods receipts'}/><EmptyState>Select an active authorized warehouse to work with purchasing documents.</EmptyState></>
  return <PurchasingWorkspace key={kind+scope.selection+JSON.stringify(state.user)} kind={kind} warehouse={scope.selection}/>
 }
-function Fulfillment({id,revision}:{id:string;revision:number}){
+function Fulfillment({id,revision,warehouse}:{id:string;revision:number;warehouse:string}){
  const {state}=useAuth()
  const grants=state.status==='authenticated'?state.user.permissions:[]
  const [page,setPage]=useState(0)
@@ -29,10 +30,10 @@ function Fulfillment({id,revision}:{id:string;revision:number}){
   value=>facts(decodeFacts(value,grants.includes('PURCHASE_COST_READ'))))
  return <Card><h2>Purchase fulfillment</h2>
   {grants.includes('GOODS_RECEIPT_READ')&&<form className="catalog-filters" onSubmit={event=>{event.preventDefault();setReceipt(String(new FormData(event.currentTarget).get('receipt')??''));setPage(0)}}>
-   <Lookup name="receipt" label="Receipt ID filter" path="/goods-receipts" grant="GOODS_RECEIPT_READ" searchKey="code" filters={{purchaseOrderId:id}} optional/><Button type="submit">Filter receipt history</Button>
+   <Lookup name="receipt" label="Receipt filter" path="/goods-receipts" grant="GOODS_RECEIPT_READ" searchKey="code" filters={{purchaseOrderId:id}} optional/><Button type="submit">Filter receipt history</Button>
   </form>}
   {!result.data?<ReadFeedback error={result.error} retry={result.refresh}/>:<>
-   <FactView value={result.data}/>
+   <WorkflowEvidence value={result.data} warehouse={warehouse}/>
    {result.data.trace&&<Pagination page={page} hasNext={BigInt((page+1)*20)<BigInt(text(facts(result.data.trace).totalElements))} change={setPage}/>}
   </>}
  </Card>
@@ -84,23 +85,22 @@ function PurchasingWorkspace({kind,warehouse}:{kind:Kind;warehouse:string}){
   {error&&<Notification error>{error} Reload and review the current document before another attempt.</Notification>}
   {id?<Button className="secondary" onClick={()=>{setParams({});setError('')}}>Back to documents</Button>:
    <Card><form className="catalog-filters" onSubmit={apply}>
-    <label>Exact document code<Input name="code" maxLength={60}/></label><ReferencePicker name="supplierId" label="Supplier ID" resource="suppliers" optional/>
-    {receipt&&<OrderPicker name="purchaseOrderId" label="Purchase order ID" warehouse={warehouse} confirmedOnly={false} optional/>}
+    <label>Exact document code<Input name="code" maxLength={60}/></label><ReferencePicker name="supplierId" label="Supplier" resource="suppliers" optional/>
+    {receipt&&<OrderPicker name="purchaseOrderId" label="Purchase order" warehouse={warehouse} confirmedOnly={false} optional/>}
     <label>Status<Select name="status"><option value="">All statuses</option>{['DRAFT','PENDING_APPROVAL','CONFIRMED','COMPLETED','CANCELLED'].map(v=><option key={v}>{v}</option>)}</Select></label>
-    <label>Created from (ISO)<Input name="createdFrom"/></label><label>Created before (ISO)<Input name="createdBefore"/></label>
+    <details className="advanced-filters"><summary>Dates and sorting</summary><div className="catalog-filters"><label>Created from (ISO)<Input name="createdFrom"/></label><label>Created before (ISO)<Input name="createdBefore"/></label>
     <label>Sort<Select name="sort">{['createdAt,desc','createdAt,asc','code,asc','code,desc','status,asc','status,desc'].map(v=><option key={v}>{v}</option>)}</Select></label>
-    <Button type="submit">Apply filters</Button>
+    </div></details><Button type="submit">Apply filters</Button>
    </form></Card>}
   {!id&&grants.includes(prefix+'_CREATE')&&(!receipt||grants.includes('PURCHASE_ORDER_READ'))&&<Button onClick={()=>setEdit(true)}>Create draft</Button>}
   {!result.data?<ReadFeedback error={result.error} retry={result.refresh}/>:
    blockedScope?<EmptyState>Select this document’s authorized warehouse to continue.</EmptyState>:
    !id?<>
     {rows(result.data.content).length===0?<EmptyState>No documents match the selected warehouse and filters.</EmptyState>:
-      rows(result.data.content).map(row=><Card key={text(row.id)}><Button className="secondary" onClick={()=>open(text(row.id))}>{text(row.code)}</Button>
-        <span> · {text(row.status)} · supplier #{text(row.supplierId)}</span></Card>)}
+      <DocumentList data={rows(result.data.content)} open={open} warehouse={warehouse} label={receipt?'Goods receipts':'Purchase orders'}/>}
     <Pagination page={page} hasNext={BigInt((page+1)*20)<BigInt(text(result.data.totalElements))} change={setPage}/>
    </>:header&&<>
-    <Card><h2><code>{text(header.code)}</code> · {status}</h2><FactView value={result.data}/></Card>
+    <Card><DocumentDetail detail={result.data} header={header} warehouse={warehouse}/></Card>
     <div className="catalog-actions">
      {canEdit&&<Button disabled={busy} onClick={()=>setEdit(true)}>Edit draft</Button>}
      {status==='DRAFT'&&grants.includes(prefix+'_UPDATE')&&resolve&&<Button disabled={busy||Boolean(error)||receipt&&rows(result.data.packagingReviewRequired).length>0&&!reviewed} onClick={()=>setAction('submit')}>Submit</Button>}
@@ -114,7 +114,7 @@ function PurchasingWorkspace({kind,warehouse}:{kind:Kind;warehouse:string}){
     {receipt&&rows(result.data.packagingReviewRequired).length>0&&status==='DRAFT'&&<label className="catalog-check">
       <Input type="checkbox" checked={reviewed} onChange={event=>setReviewed(event.target.checked)}/>I reviewed each disclosed packaging difference against the saved receipt conversion.</label>}
     {receipt&&['CONFIRMED','COMPLETED'].includes(status)&&grants.includes('GOODS_RECEIPT_COMPLETE')&&resolve&&<Posting key={id} header={header} detail={result.data} changed={changed}/>}
-    {!receipt&&<Fulfillment id={id} revision={revision}/>}
+    {!receipt&&<Fulfillment id={id} revision={revision} warehouse={warehouse}/>}
     {receipt&&grants.includes('PURCHASE_ORDER_READ')&&<Link to={'/workspace/purchase-orders?id='+header.purchaseOrderId}>Source purchase order and fulfillment</Link>}
     {receipt&&grants.includes('BATCH_MANAGE')&&<BatchRegistration warehouse={warehouse}/>}
    </>}

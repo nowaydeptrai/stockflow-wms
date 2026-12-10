@@ -1,0 +1,21 @@
+{
+  "status": "runtime-scanned verification candidates; release remains gated",
+  "images": {
+    "backend": {
+      "image": "stockflow-security-e98910f52fdf:backend",
+      "id": "sha256:cdd2a2d804544f72c81460aac36408a9a2c859de4c5fa3bda87560938dab1274"
+    },
+    "frontend": {
+      "image": "stockflow-security-e98910f52fdf:frontend",
+      "id": "sha256:45f19e2ffbd35dba5e160ab2d81002c78458827c76abb45cfd235b3b15611d69"
+    },
+    "migrator": {
+      "image": "stockflow-security-e98910f52fdf:migrator",
+      "id": "sha256:288d9ad9c9ceb683816aeb2b43ce9b4ae5557624581b2bb6af5a35fd2dd9be9e"
+    },
+    "postgres": {
+      "image": "stockflow-security-e98910f52fdf:postgres",
+      "id": "sha256:7ef94893bda74ba3b790dd96554fd47c469a68731e3c1ab9d2d3bec6cc6af88d"
+    }
+  }
+}

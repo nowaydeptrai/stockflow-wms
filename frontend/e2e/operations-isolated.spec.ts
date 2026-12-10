@@ -18,7 +18,7 @@ async function approveIndependently(page:Page,kind:string,id:string){
  },{username:process.env.APP_ADMIN_USERNAME!,password:process.env.APP_ADMIN_PASSWORD!,kind,id})
  expect(result,'Maker denied and independent administrator approved').toBe(true)
  await page.getByRole('button',{name:'Reload current document'}).click()
- await expect(page.getByRole('heading',{name:/CONFIRMED/})).toBeVisible()
+ await expect(page.locator('.document-heading .status-label')).toHaveText('CONFIRMED')
 }
 test('isolated operations transfers adjustments reconciliation and replay',async({page})=>{
  test.skip(process.env.STOCKFLOW_CATALOG_ISOLATED!=='1'||process.env.STOCKFLOW_DEV_API_PORT!=='18083','Disposable V42 required')
@@ -65,10 +65,10 @@ test('isolated operations transfers adjustments reconciliation and replay',async
    await dialog.getByRole('button',{name:'Add line',exact:true}).click()
    await dialog.getByLabel('Product',{exact:true}).selectOption({label:'FIX-RECEIVE · Receiving fixture'})
    if(transfer){
-    await dialog.getByLabel('Source location ID',{exact:true}).selectOption('9001')
-    await dialog.getByLabel('Destination location ID',{exact:true}).selectOption(scenario.location!)
+    await dialog.getByLabel('Source location',{exact:true}).selectOption('9001')
+    await dialog.getByLabel('Destination location',{exact:true}).selectOption(scenario.location!)
    }else{
-    await dialog.getByLabel('Location ID',{exact:true}).selectOption('9001')
+    await dialog.getByLabel('Location',{exact:true}).selectOption('9001')
     await dialog.getByLabel('Direction',{exact:true}).selectOption(scenario.direction!)
     await dialog.getByLabel('Evidence reference',{exact:true}).fill('Isolated evidence')
     if(scenario.cost)await dialog.getByLabel('Approved base-unit acquisition cost (VND)',{exact:true}).fill(scenario.cost)

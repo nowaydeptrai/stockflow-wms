@@ -1,0 +1,12 @@
+# Explicit one-time overlay. Never enabled by the normal production command.
+services:
+  backend:
+    environment:
+      APP_ADMIN_BOOTSTRAP_ENABLED: "true"
+      APP_ADMIN_USERNAME: ${PROD_BOOTSTRAP_USERNAME:?Choose an explicit initial administrator username}
+    secrets:
+      - source: bootstrap_password
+        target: /run/bootstrap/app.admin.password
+secrets:
+  bootstrap_password:
+    file: ${PROD_BOOTSTRAP_PASSWORD_FILE:?Set the one-time administrator password file}

@@ -1,3 +1,5 @@
+import { ScopedWarehousePicker } from '../catalog/ScopedWarehousePicker'
+import { DocumentCell, SourceLineOption } from './DocumentView'
 import { ConversionPreview } from './ConversionPreview'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link,useBlocker } from 'react-router'
@@ -24,6 +26,7 @@ export function DocumentEditor({kind,detail,sourceId,close,saved}:{kind:Kind;det
  const receipt=kind==='goods-receipts'
  const sales=kind==='sales-orders'
  const header=detail?facts(detail[receipt?'receipt':'order']):undefined
+ const [draftWarehouse,setDraftWarehouse]=useState(text(header?.warehouseId)||scope.selection)
  const [lines,setLines]=useState(()=>draftLines(kind,detail))
  const [removed,setRemoved]=useState<string[]>([])
  const [source,setSource]=useState(sourceId??(header?text(header.purchaseOrderId):''))
@@ -100,33 +103,29 @@ export function DocumentEditor({kind,detail,sourceId,close,saved}:{kind:Kind;det
    {(discard||blocker.state==='blocked')&&<div className="notice"><p>Discard unsaved changes?</p>
      <Button onClick={()=>{unsaved.current=false;if(blocker.state==='blocked')blocker.proceed();close()}}>Discard changes</Button>{' '}
      <Button onClick={()=>{setDiscard(false);if(blocker.state==='blocked')blocker.reset()}}>Keep editing</Button></div>}
-   <form onSubmit={save} onChange={()=>{unsaved.current=true;setDirty(true)}}>
+   <form className="document-editor" onSubmit={save} onChange={event=>{if(event.target instanceof HTMLInputElement&&event.target.type==='search')return;unsaved.current=true;setDirty(true)}}>
     <fieldset disabled={busy||discard||blocker.state==='blocked'} className="catalog-fields">
       {receipt?<OrderPicker name="sourceOrder" label="Confirmed purchase order ID" warehouse={scope.selection} value={source} disabled={Boolean(header||sourceId)} onPick={value=>{setSource(value);setLines([])}}/>:<>
-       <label>Warehouse<Select name="warehouseId" defaultValue={text(header?.warehouseId) || scope.selection} required>
-        <option value="">Select warehouse</option>{scope.options.map(item=><option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
-       </Select></label>
+       <ScopedWarehousePicker name="warehouseId" label="Warehouse" value={draftWarehouse} onPick={setDraftWarehouse}/>
        <ReferencePicker name={sales?'customerId':'supplierId'} label={sales?'Customer':'Supplier'} resource={sales?'customers':'suppliers'} value={text(header?.[sales?'customerId':'supplierId'])} disabled={Boolean(header&&!commercial)}/>
       </>}
       <label>{receipt?'Received at (ISO offset)':sales?'Requested delivery':'Expected delivery'}<Input name={receipt?'receivedAt':sales?'requestedDeliveryOn':'expectedDeliveryOn'} type={receipt?'text':'date'}
         defaultValue={text(header?.[receipt?'receivedAt':sales?'requestedDeliveryOn':'expectedDeliveryOn'])}/></label>
       <label>Note<textarea name="note" maxLength={2000} defaultValue={text(header?.note)}/></label>
     </fieldset>
-    {receipt&&order&&<p>Inherited warehouse #{text(order.warehouseId)} · supplier #{text(order.supplierId)} · {text(order.status)}</p>}
+    {receipt&&order&&<div className="document-context"><DocumentCell field="warehouseId" value={order.warehouseId}/><DocumentCell field="supplierId" value={order.supplierId}/><DocumentCell field="status" value={order.status}/></div>}
     {receipt&&Boolean(sourceResult.error)&&<Notification error>{catalogMessage(sourceResult.error)}</Notification>}
     {receipt&&fulfillment.data&&<details><summary>Authoritative ordered, posted and outstanding quantities</summary><FactView value={fulfillment.data}/></details>}
     {receipt&&grants.includes('BATCH_READ')&&<p><Link to="/workspace/batches" target="_blank" rel="noopener">Look up existing authorized batches</Link></p>}
     <h2>Document lines</h2>
-    {lines.map((line,index)=><fieldset key={line.key} disabled={busy||blocked} className="surface">
+    {lines.map((line,index)=><fieldset key={line.key} disabled={busy||blocked} className="surface document-line-editor" aria-describedby={error?'purchasing-editor-error':undefined}>
       <legend>Line {index+1}{line.original?' · ID '+text(line.original.id):' · New'}</legend>
       {receipt?<>
         <label>Source purchase order line<Select aria-label="Source purchase order line" required value={text(line.values.purchaseOrderLineId)}
           disabled={Boolean(line.original)} onChange={event=>update(line.key,'purchaseOrderLineId',event.target.value)}>
-          <option value="">Select source line</option>{sourceLines.map(item=><option key={text(item.id)} value={text(item.id)}>
-            Line {text(item.id)} · product #{text(item.productId)} · ordered {text(item.baseQuantity)} base units
-          </option>)}</Select></label>
-        <LocationPicker name={'location-'+line.key} label="Owned location ID" warehouse={text(order?.warehouseId)} value={text(line.values.locationId)} onPick={value=>update(line.key,'locationId',value)}/>
-        <BatchPicker name={'batch-'+line.key} label="Batch ID (tracked products)" warehouse={text(order?.warehouseId)} product={text(sourceLines.find(item=>item.id===line.values.purchaseOrderLineId)?.productId)} optional value={text(line.values.batchId)} onPick={value=>update(line.key,'batchId',value)}/>
+          <option value="">Select source line</option>{sourceLines.map(item=><SourceLineOption key={text(item.id)} line={item}/>)}</Select></label>
+        <LocationPicker name={'location-'+line.key} label="Receipt location" warehouse={text(order?.warehouseId)} value={text(line.values.locationId)} onPick={value=>update(line.key,'locationId',value)}/>
+        <BatchPicker name={'batch-'+line.key} label="Batch (tracked products)" warehouse={text(order?.warehouseId)} product={text(sourceLines.find(item=>item.id===line.values.purchaseOrderLineId)?.productId)} optional value={text(line.values.batchId)} onPick={value=>update(line.key,'batchId',value)}/>
       </>:<ReferencePicker name={'product-'+line.key} label="Product" resource="products" value={text(line.values.productId)} disabled={!commercial} onPick={value=>update(line.key,'productId',value)}/>}
       <ReferencePicker name={'unit-'+line.key} label={receipt?'Entered unit ID':'Order unit ID'} resource="units" disabled={!receipt&&!commercial} value={text(line.values[receipt?'enteredUnitId':'orderUnitId'])} onPick={value=>update(line.key,receipt?'enteredUnitId':'orderUnitId',value)}/>
       <label>Quantity<Input required inputMode="decimal" value={text(line.values[receipt?'enteredQuantity':'quantity'])}
@@ -139,8 +138,8 @@ export function DocumentEditor({kind,detail,sourceId,close,saved}:{kind:Kind;det
       <Button className="secondary" onClick={()=>{unsaved.current=true;setDirty(true);if(line.original)setRemoved(ids=>[...ids,text(line.original!.id)]);setLines(current=>current.filter(item=>item.key!==line.key))}}>Remove line</Button>
     </fieldset>)}
     {resolve&&(receipt||commercial)&&<Button disabled={busy||lines.length>=200||receipt&&order?.status!=='CONFIRMED'} onClick={()=>{unsaved.current=true;setDirty(true);setLines(current=>[...current,{key:crypto.randomUUID(),values:{}}])}}>Add line</Button>}
-    {error&&<div ref={summary} tabIndex={-1}><Notification error>{error}</Notification></div>}
-    <div className="catalog-actions"><Button type="submit" disabled={busy||blocked}>{busy?'Saving…':'Save draft'}</Button>
+    {error&&<div id="purchasing-editor-error" ref={summary} tabIndex={-1}><Notification error>{error}</Notification></div>}
+    <div className="catalog-actions document-editor-actions"><Button type="submit" disabled={busy||blocked}>{busy?'Saving…':'Save draft'}</Button>
       <Button disabled={busy} className="secondary" onClick={requestClose}>Cancel</Button>
       {blocked&&<p>Close this editor and reload the current document before reviewing another attempt.</p>}
     </div>

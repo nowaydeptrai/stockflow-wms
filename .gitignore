@@ -7,6 +7,20 @@
 *.pem
 *.key
 secrets/
+# Public file-secret adapters are code, not generated credentials. Keep every
+# other entry in this directory ignored, including future secret files.
+!/deployment/secrets/
+/deployment/secrets/*
+!/deployment/secrets/backend-start.sh
+!/deployment/secrets/pg-client.sh
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pgpass
+*.secret
+*.credentials
+secret-manifest.json
 
 # ==========================================
 # JAVA / SPRING BOOT
@@ -40,8 +54,18 @@ coverage/
 *.dump
 *.bak
 *.backup
+*.dump.*
+*.cms
+*.sealed.json
+*.vhdx
+*.tar
+*.tar.gz
+*.zip
 postgres-data/
 pgdata/
+/development-backups/
+/scripts/recovery/.local/
+/scripts/recovery/*.local.json
 
 # ==========================================
 # DOCKER

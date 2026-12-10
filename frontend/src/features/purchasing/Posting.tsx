@@ -1,3 +1,4 @@
+import { DocumentSummary, WorkflowEvidence } from './DocumentView'
 import {operationFacts,type OperationKind} from '../operations/contracts'
 import {useBlocker} from 'react-router'
 import {useEffect,useRef,useState} from 'react'
@@ -8,7 +9,6 @@ import {catalogMessage} from '../catalog/read'
 import {salesFacts} from '../sales/contracts'
 import {decodeFacts,facts,postingRequest,text,type Facts} from './contracts'
 import {finishRecovery,readRecovery,recoveryKey,saveRecovery,type Recovery} from '../../shared/recovery/posting'
-import {FactView} from './FactView'
 
 export function Posting({header,detail,changed,issue=false,family}:{header:Facts;detail:Facts;changed:()=>void;issue?:boolean;family?:OperationKind}){
  const {session,state}=useAuth();const user=state.status==='authenticated'?state.user:null
@@ -58,8 +58,8 @@ export function Posting({header,detail,changed,issue=false,family}:{header:Facts
  {intent&&!result&&<p role="status">Unconfirmed posting identity saved for this account and document across reload, tab closure and browser restart. Original version <code>{intent.version}</code> · operation <code>{intent.operationId}</code>. Review current document evidence before explicitly recovering; no replay happens automatically.</p>}
  {error&&<Notification error>{error} Posting is unconfirmed.</Notification>}
  {confirm&&<ConfirmationDialog title={intent?'Recover original posting':family?'Post operational document':issue?'Post goods issue':'Post goods receipt'} close={()=>setConfirm(false)} confirm={()=>void execute()}>
- <p>Review the saved document and scope below. Current identity, warehouse access and backend document evidence will be checked again. Recovery reuses the original UUID and version, including when the current document version has advanced. No replacement UUID is generated for an unresolved operation.</p><FactView value={detail}/>
+ <p>Review the saved document and scope below. Current identity, warehouse access and backend document evidence will be checked again. Recovery reuses the original UUID and version, including when the current document version has advanced. No replacement UUID is generated for an unresolved operation.</p><DocumentSummary header={header}/><details className="document-evidence"><summary>Exact saved posting evidence</summary><WorkflowEvidence value={detail}/></details>
  </ConfirmationDialog>}
- {result&&<><h2>Authoritative posting result</h2><FactView value={result}/></>}
+ {result&&<><h2>Authoritative posting result</h2><WorkflowEvidence value={result}/></>}
  </section>
 }

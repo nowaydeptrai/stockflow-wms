@@ -1,5 +1,37 @@
 # StockFlow WMS
 
+See [published checkpoint status](CHECKPOINT_STATUS.md) for the current development
+recovery verdict, conditional accessibility scope, original-data loss and ten
+remaining image-provenance gaps. This checkpoint is not a release: public
+production remains blocked and Task 14 remains NOT READY.
+
+## Task 13 local deployment checkpoint
+
+**v0.13.0 local infrastructure candidate; release/public production BLOCKED.**
+The hardened Compose demo uses isolated synthetic PostgreSQL, trusted localhost
+HTTPS and private backend/database networks at 0 VND. No cloud resource, image
+publication or remote GitHub Actions acceptance is claimed. Application package
+versions remain unchanged; this is an unpublished infrastructure release proposal.
+
+```powershell
+python deployment/demo.py start
+python deployment/demo.py status
+python deployment/demo.py stop
+```
+
+Use these commands only after dedicated demo provisioning; `status` identifies
+the private local viewer-password file without printing its contents. Do not
+substitute development `.env`, keys or volumes. See [deployment and renewal](PRODUCTION_DEPLOYMENT_GUIDE.md),
+[zero-cost plan](ZERO_COST_DEPLOYMENT_PLAN.md), [final acceptance](backend/docs/TASK13_FINAL_ACCEPTANCE_REPORT.md),
+[release manifest](backend/docs/TASK13_RELEASE_MANIFEST.md) and
+[draft release notes](RELEASE_NOTES_v0.13.0.md).
+
+Outstanding gates include 21 High build-tool CVEs, five Medium findings, original
+historical-secret provenance, independent-host/offline-media/disk-encryption and
+operational scheduling evidence, remote CI and release approval. Existing Task 12
+application/frontend release records below remain historical.
+
+
 [![Candidate](https://img.shields.io/badge/candidate-v0.12.0--rc.1-brown)](frontend/docs/TASK12_RELEASE_MANIFEST.md)
 [![Acceptance](https://img.shields.io/badge/Task_12-frontend_acceptance-gray)](frontend/docs/TASK12_FINAL_ACCEPTANCE_REPORT.md)
 

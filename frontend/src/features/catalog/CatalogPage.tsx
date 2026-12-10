@@ -1,3 +1,5 @@
+import { EntityReference } from './EntityReference'
+import { BusinessValue } from '../../shared/ui/BusinessValue'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Button, Card, ConfirmationDialog, EmptyState, Input, Notification, PageHeader, Pagination, Select, Status, Table } from '../../shared/ui/controls'
@@ -91,8 +93,8 @@ function Detail({ resource, base, id, fixedProduct, revision, changed }: {
     <dl className="catalog-detail">{fields.map(field => <div key={field.key}><dt>{field.label}</dt>
       <dd>{field.key === 'sku' || field.key === 'code' ? <LedgerLabel row={row} /> :
         field.reference && row[field.key] && grants.includes(definitions[field.reference].read) ?
-          <Link to={linkTo(field.reference, String(row[field.key]))}>{display(row[field.key])}</Link> :
-          display(row[field.key])}</dd></div>)}
+          <Link to={linkTo(field.reference, String(row[field.key]))}><EntityReference resource={field.reference} id={String(row[field.key])}/></Link> :
+          field.type === 'decimal' && typeof row[field.key] === 'string' ? <BusinessValue value={String(row[field.key])}/> : display(row[field.key])}</dd></div>)}
       <div><dt>Version</dt><dd>{display(row.version)}</dd></div>
     </dl>
     <div className="catalog-actions">
@@ -118,6 +120,7 @@ function CatalogList({ base, resource, product, revision, changed, ownerStatus }
   const conversion = resource === 'unit-conversions'
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [page, setPage] = useState(0)
+  const [filterReset, resetFilters] = useState(0)
   const [form, setForm] = useState<Row | 'create' | null>(null)
   const [notice, setNotice] = useState('')
   const filtersForRequest = { ...filters, ...(product && conversion ? { scope: 'PRODUCT', productId: product } : {}) }
@@ -133,44 +136,47 @@ function CatalogList({ base, resource, product, revision, changed, ownerStatus }
   }
   return <>
     <div className="catalog-toolbar">
-      {!barcode && <form className="catalog-filters" onSubmit={apply}>
+      {!barcode && <form key={filterReset} className="catalog-filters" onSubmit={apply} onReset={()=>{setFilters({});setPage(0);resetFilters(n=>n+1)}}>
         {!conversion && <label>Search<Input type="search" name="search" maxLength={80} /></label>}
         <label>Status<Select name="status"><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="ALL">All statuses</option></Select></label>
-        <label>Sort<Select name="sort"><option value="id,asc">ID ascending</option><option value="id,desc">ID descending</option>
+        <details className="advanced-filters"><summary>More filters and sorting</summary><div className="catalog-filters"><label>Sort<Select name="sort"><option value="id,asc">Oldest first</option><option value="id,desc">Newest first</option>
           {!conversion && <><option value={resource === 'products' ? 'sku,asc' : 'code,asc'}>Code ascending</option>
             <option value="name,asc">Name ascending</option><option value="name,desc">Name descending</option></>}
           {conversion && <><option value="fromUnitId,asc">From unit</option><option value="toUnitId,asc">To unit</option></>}
         </Select></label>
         {resource === 'categories' && <label>Hierarchy<Select name="root"><option value="">All levels</option>
           <option value="true">Root categories</option><option value="false">Child categories</option></Select></label>}
-        {resource === 'categories' && <ReferencePicker name="parentId" label="Direct parent ID" resource="categories" optional/>}
+        {resource === 'categories' && <ReferencePicker name="parentId" label="Direct parent" resource="categories" optional/>}
         {resource === 'products' && <>
-          <ReferencePicker name="categoryId" label="Category ID" resource="categories" optional/>
-          <ReferencePicker name="baseUnitId" label="Base unit ID" resource="units" optional/>
+          <ReferencePicker name="categoryId" label="Category" resource="categories" optional/>
+          <ReferencePicker name="baseUnitId" label="Base unit" resource="units" optional/>
           <Flag name="trackBatch">Batch tracking</Flag><Flag name="trackExpiry">Expiry tracking</Flag>
         </>}
         {conversion && <>
           {!product && grants.includes('PRODUCT_READ') && <label>Conversion scope<Select name="scope">
             <option value="ALL">All definitions</option><option value="GLOBAL">Global only</option><option value="PRODUCT">Product only</option>
           </Select></label>}
-          <ReferencePicker name="fromUnitId" label="From unit ID" resource="units" optional/>
-          <ReferencePicker name="toUnitId" label="To unit ID" resource="units" optional/>
+          <ReferencePicker name="fromUnitId" label="From unit" resource="units" optional/>
+          <ReferencePicker name="toUnitId" label="To unit" resource="units" optional/>
         </>}
-        <Button type="submit">Apply filters</Button>
+        </div></details><Button type="submit">Apply filters</Button><Button type="reset" className="secondary">Clear filters</Button>
       </form>}
-      {createAllowed && <Button onClick={() => setForm('create')}>{barcode ? 'Register barcode' : 'Create record'}</Button>}
+      {createAllowed && <Button onClick={() => setForm('create')}>{barcode ? 'Register barcode' : 'Create ' + (resource === 'categories' ? 'category' : resource === 'unit-conversions' ? 'conversion' : resource.slice(0,-1))}</Button>}
     </div>
     {notice && <Notification>{notice}</Notification>}
     {!result.data ? <ReadFeedback error={result.error} retry={result.refresh} /> : <>
-      {result.data.rows.length === 0 ? <EmptyState>No records match this view.</EmptyState> :
+      {result.data.rows.length === 0 ? <EmptyState>No records match this view. Check the status and search filters, or create a record if permitted.</EmptyState> :
         <Table aria-label={definitions[resource].title}>
           <thead><tr><th scope="col">Identifier</th><th scope="col">{conversion ? 'Direction and factor' : barcode ? 'Version' : 'Name'}</th>
-            <th scope="col">Status</th>{barcode && <th scope="col">Actions</th>}</tr></thead>
+            {['products','categories','suppliers','customers'].includes(resource) && <th scope="col">{resource==='products'?'Category / base unit':resource==='categories'?'Parent category':'Contact'}</th>}<th scope="col">Status</th>{barcode && <th scope="col">Actions</th>}</tr></thead>
           <tbody>{result.data.rows.map(row => <tr key={String(row.id)}>
             <td>{barcode ? <LedgerLabel row={row} /> : <Link to={linkTo(resource, String(row.id), product)}><LedgerLabel row={row} /></Link>}</td>
-            <td>{conversion ? <>{row.fromUnitId} → {row.toUnitId} · × {row.factor}<br />
-              <small>{row.productId ? 'Product #' + row.productId : 'Global'}</small></> :
+            <td>{conversion ? <><EntityReference resource="units" id={String(row.fromUnitId)}/> to <EntityReference resource="units" id={String(row.toUnitId)}/> / factor <BusinessValue value={String(row.factor)}/><br />
+              <small>{row.productId ? <EntityReference resource="products" id={String(row.productId)}/> : 'Global'}</small></> :
               barcode ? display(row.version) : display(row.name)}</td>
+            {resource==='products'&&<td>{row.categoryId&&<EntityReference resource="categories" id={String(row.categoryId)}/>}<EntityReference resource="units" id={String(row.baseUnitId)}/></td>}
+            {resource==='categories'&&<td>{row.parentId?<EntityReference resource="categories" id={String(row.parentId)}/>:'Root category'}</td>}
+            {(resource==='suppliers'||resource==='customers')&&<td>{display(row.email)}<br/>{display(row.phone)}</td>}
             <td><Status>{display(row.status)}</Status></td>
             {barcode && <td><div className="catalog-actions">
               {canModify(resource, row, grants, product) && <Button className="secondary" onClick={() => setForm(row)}>Verify identity</Button>}
@@ -287,7 +293,7 @@ function ProductContext({ product, children, revision }: { product: string; revi
   const result = useCatalogRead(product ? `/products/${product}` : null, revision, data => decodeRow(data, 'products', []))
   // The owner context is identification only. Prices are never retained here.
   if (!grants.includes('PRODUCT_READ')) return <EmptyState>Product read access is required.</EmptyState>
-  if (!product) return null
+  if (!product) return <EmptyState>Select a product to view and register its barcodes.</EmptyState>
   return result.data ? <>{children(result.data)}</> : <ReadFeedback error={result.error} retry={result.refresh} />
 }
 
@@ -335,7 +341,7 @@ export function CatalogPage({ module }: { module: Exclude<Resource, 'unit-conver
         <p><Link to={listPath}>Back to {definitions[resource].title.toLowerCase()}</Link></p>
         <Detail key={id} resource={resource} base={base} id={id} fixedProduct={product} revision={revision} changed={changed} />
       </> : <>
-        {module === 'products' && <IdentifierLookup barcode={false} />}
+        {module === 'products' && <details><summary>Exact SKU lookup</summary><IdentifierLookup barcode={false} /></details>}
         {module === 'categories' && <details><summary>Browse category tree</summary>
           <CategoryTree revision={revision} /></details>}
         {conversion && <>
@@ -343,7 +349,7 @@ export function CatalogPage({ module }: { module: Exclude<Resource, 'unit-conver
             <ReferencePicker key={product} name="owner" label="Conversion product" resource="products" value={product} optional />
             <Button type="submit">Set product scope</Button>
           </form></Card>}
-          <Preview key={product} product={product} />
+          <details><summary>Preview an exact quantity conversion</summary><Preview key={product} product={product} /></details>
         </>}
         <CatalogList key={resource + product} base={base} resource={resource} product={product} revision={revision} changed={changed} />
       </>}

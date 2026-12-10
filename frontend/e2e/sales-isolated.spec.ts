@@ -58,7 +58,7 @@ test('isolated sales reservations partial issues valuation and replay',async({pa
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,credential)
     input.dispatchEvent(new Event('input',{bubbles:true}))
    },token)
-   await dialog.getByLabel('Entered unit ID',{exact:true}).selectOption('9001')
+   await dialog.getByLabel('Entered unit',{exact:true}).selectOption('9001')
    await dialog.getByLabel('Whole-reservation entered quantity',{exact:true}).fill(quantity)
    await dialog.getByRole('button',{name:'Save draft',exact:true}).click()
    await expect(dialog).toHaveCount(0)

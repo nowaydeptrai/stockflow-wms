@@ -1,0 +1,95 @@
+name: StockFlow CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    # Standard public Linux runners only; private billing is deliberately disabled.
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      MAVEN_OPTS: -Xmx1024m
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: ${{ vars.CI_ZERO_SPEND_CONFIRMED == 'true' && 'maven' || '' }}
+          cache-dependency-path: backend/pom.xml
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+          cache: ${{ vars.CI_ZERO_SPEND_CONFIRMED == 'true' && 'npm' || '' }}
+          cache-dependency-path: frontend/package-lock.json
+      - name: Select ephemeral verification tool directory
+        run: echo "CI_TOOLS_DIR=$RUNNER_TEMP/stockflow-tools" >> "$GITHUB_ENV"
+      - name: Install checksum-pinned verification tools
+        run: python3 ci/install-tools.py --dest "$CI_TOOLS_DIR" actionlint gitleaks trivy
+      - name: Validate workflow syntax and policy
+        run: |
+          "$CI_TOOLS_DIR/actionlint" -color
+          python3 ci/validate-policy.py
+          python3 ci/verify-guards.py
+      - name: Redacted current and full reachable-history secret scan
+        run: python3 ci/pipeline.py secrets
+      - name: Java 21 build and full PostgreSQL Testcontainers regression
+        timeout-minutes: 20
+        run: |
+          chmod +x backend/mvnw
+          docker info > /dev/null
+          docker build -f deployment/postgres/Dockerfile -t "stockflow-ci-postgres:$GITHUB_RUN_ID" deployment/postgres
+          echo "CI_TEST_POSTGRES_IMAGE=stockflow-ci-postgres:$GITHUB_RUN_ID" >> "$GITHUB_ENV"
+          export CI_TEST_POSTGRES_IMAGE="stockflow-ci-postgres:$GITHUB_RUN_ID"
+          python3 ci/pipeline.py backend
+      - name: Chromium Linux dependencies
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          node node_modules/@playwright/test/cli.js install-deps chromium
+      - name: Node 24 typecheck lint unit build and browser tests
+        run: python3 ci/pipeline.py frontend --installed
+      - name: Build production images without publishing
+        timeout-minutes: 12
+        run: python3 ci/pipeline.py images
+      - name: Disposable production Compose and trusted HTTPS smoke
+        timeout-minutes: 6
+        run: python3 ci/smoke.py
+      - name: Dependency and container vulnerability gates
+        timeout-minutes: 12
+        run: python3 ci/pipeline.py audit
+      - name: Versioned release payloads and checksums
+        run: python3 ci/pipeline.py package
+      - name: Upload allowlisted bounded release bundle
+        if: success() && vars.CI_ZERO_SPEND_CONFIRMED == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: backend/logs/phase137/pipeline/bundle/*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 9
+          include-hidden-files: false
+      - name: Always remove exact disposable smoke resources
+        if: always()
+        run: python3 ci/smoke.py --cleanup
+      - name: Sanitized verification counts
+        if: always()
+        run: python3 ci/summary.py

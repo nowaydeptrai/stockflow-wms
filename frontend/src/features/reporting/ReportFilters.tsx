@@ -1,9 +1,11 @@
+import {Link} from 'react-router'
 import {type FormEvent} from 'react'
 import {ReferencePicker,LocationPicker,BatchPicker} from '../catalog/Lookup'
 import {useWarehouseScope} from '../../app/warehouse-scope'
 import {Button,Input,Select} from '../../shared/ui/controls'
 import {heading} from '../inventory/contracts'
 import {correctionAllowed,fieldAllowed,finance,groupAllowed,reports,type ReportKind} from './contracts'
+const primary=['productId','status','from','to','postedFrom','postedBefore','horizonDays']
 const options:Record<string,string[]>={availabilityStatus:['AVAILABLE','UNAVAILABLE'],movementType:['RECEIPT','ISSUE','TRANSFER_OUT','TRANSFER_IN','ADJUSTMENT'],direction:['IN','OUT'],dateBasis:['CREATED_AT','POSTED_AT'],mode:['FULL','TARGETED'],expiryStatus:['EXPIRED','EXPIRING','OUTSIDE_HORIZON','UNDATED'],bucket:['DAY','MONTH']}
 export function ReportFilters({kind,grants,initial,submit}:{kind:ReportKind|'dashboard';grants:string[];initial:Record<string,string>;submit:(event:FormEvent<HTMLFormElement>)=>void}){
  const scope=useWarehouseScope()
@@ -11,7 +13,12 @@ export function ReportFilters({kind,grants,initial,submit}:{kind:ReportKind|'das
  const groups=kind==='dashboard'?[]:[...reports[kind].groups].filter(g=>groupAllowed(kind,g,grants))
  return <form className="catalog-filters" onSubmit={submit}>
  {groups.length>0&&<label>Group by<Select aria-label="Group by" name="groupBy" defaultValue={initial.groupBy??groups[0]}>{groups.map(v=><option key={v}>{v}</option>)}</Select></label>}
- {fields.filter(field=>fieldAllowed(field,grants)).map(field=>{
+ {[true,false].map(main=><div key={String(main)} className={main?'primary-filter-group':'advanced-filter-group'}>{main?<>{renderFields(true)}</>:<details className="advanced-filters"><summary>More report filters and evidence options</summary><div className="catalog-filters">{renderFields(false)}</div></details>}</div>)}
+ {kind!=='dashboard'&&<label>Rows per page<Select name="limit" aria-label="Rows per page" defaultValue={initial.limit??'20'}>{[20,50,100].map(v=><option key={v}>{v}</option>)}</Select></label>}
+ <Button type="submit">Apply report filters</Button>{kind!=='dashboard'&&<Link to={'/workspace/reports?report='+kind}>Clear report filters</Link>}
+ {Object.keys(initial).length>0&&<p className="applied-filters">Applied: {Object.entries(initial).map(([key,value])=>heading(key)+': '+value).join(' | ')}</p>}
+ </form>
+ function renderFields(main:boolean){return fields.filter(field=>fieldAllowed(field,grants)&&(primary.includes(field)&&!(['purchasing','sales'].includes(kind)&&['from','to'].includes(field)))===main).map(field=>{
   if(field==='includeFinancial'&&!finance(kind,grants)||field==='includeCorrections'&&!correctionAllowed(grants))return null
   if(field.startsWith('include'))return <label key={field}><input type="checkbox" name={field} value="true" defaultChecked={initial[field]==='true'}/>{heading(field)}</label>
   if(field==='productId'||field==='supplierId'||field==='customerId')return <ReferencePicker key={field} name={field} label={heading(field)} resource={field==='productId'?'products':field==='supplierId'?'suppliers':'customers'} optional value={initial[field]}/>
@@ -24,7 +31,4 @@ export function ReportFilters({kind,grants,initial,submit}:{kind:ReportKind|'das
   if(values)return <label key={field}>{heading(field)}<Select name={field} aria-label={heading(field)} defaultValue={initial[field]??''}><option value="">{field==='bucket'?'DAY when dates selected':'Default / all'}</option>{values.map(v=><option key={v}>{v}</option>)}</Select></label>
   return <label key={field}>{heading(field)}<Input name={field} defaultValue={initial[field]} type={field==='from'||field==='to'?'date':'text'} required={kind==='inventory-movements'&&field.startsWith('posted')||kind==='batches'&&field==='horizonDays'} pattern={field.endsWith('Id')?'[1-9][0-9]*':undefined} placeholder={field.startsWith('posted')?'2026-12-09T00:00:00+07:00':field==='horizonDays'?'0–366 days; explicit horizon':''}/></label>
  })}
- {kind!=='dashboard'&&<label>Rows per page<Select name="limit" aria-label="Rows per page" defaultValue={initial.limit??'20'}>{[20,50,100].map(v=><option key={v}>{v}</option>)}</Select></label>}
- <Button type="submit">Apply report filters</Button>
- </form>
 }

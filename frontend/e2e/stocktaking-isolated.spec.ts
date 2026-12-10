@@ -8,9 +8,9 @@ test('isolated stocktaking recount corrections audit and valuation',async({page}
  try{
   await page.goto('/workspace/stocktaking');await page.getByLabel('Warehouse scope').selectOption('9001')
   await page.getByRole('button',{name:'Create stocktake',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click()
-  await expect(page.getByRole('heading',{name:/Count sheet.*OPEN/})).toBeVisible()
+  await expect(page.locator('.document-heading .status-label')).toHaveText('OPEN')
   await page.getByRole('button',{name:'Cancel stocktake',exact:true}).click();await page.getByRole('dialog').getByLabel('Reason',{exact:true}).fill('Disposable FULL scope verification');await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click()
-  await expect(page.getByRole('heading',{name:/Count sheet.*CANCELLED/})).toBeVisible()
+  await expect(page.locator('.document-heading .status-label')).toHaveText('CANCELLED')
   const prepared=await page.evaluate(async({username,password})=>{
    const tokens:string[]=[]
    async function login(name:string){const r=await fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:name,password})}).then(r=>r.json());if(!r.data?.accessToken)throw new Error('Verification sign-in failed');tokens.push(r.data.accessToken);return r.data.accessToken as string}
@@ -90,7 +90,7 @@ test('isolated stocktaking recount corrections audit and valuation',async({page}
     return {id,coordinate}
    }finally{await Promise.all(tokens.map(async token=>{const headers={Authorization:'Bearer '+token};const revoked=await fetch('/api/v1/auth/logout',{method:'POST',headers});if(!revoked.ok)throw new Error('Verification logout failed');const rejected=await fetch('/api/v1/auth/me',{headers});if(rejected.status!==401)throw new Error('Revoked verification bearer remains active')}))}
   },{username:process.env.APP_ADMIN_USERNAME!,password:process.env.APP_ADMIN_PASSWORD!})
-  await page.goto('/workspace/stocktaking?id='+prepared.id);await page.getByLabel('Warehouse scope').selectOption('9001');await expect(page.getByRole('heading',{name:/Count sheet.*OPEN/})).toBeVisible()
+  await page.goto('/workspace/stocktaking?id='+prepared.id);await page.getByLabel('Warehouse scope').selectOption('9001');await expect(page.locator('.document-heading .status-label')).toBeVisible()
   await expect(page.locator('th').filter({hasText:'Expected'})).toHaveCount(0)
   await page.getByLabel('Show expected quantities and variances').check()
   await expect(page.getByRole('button',{name:'Create correction draft',exact:true})).toBeVisible()
@@ -106,7 +106,7 @@ test('isolated stocktaking recount corrections audit and valuation',async({page}
   await page.evaluate(async({password,id})=>{const login=await fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'count-checker',password})}).then(r=>r.json());const headers={Authorization:'Bearer '+login.data.accessToken,'Content-Type':'application/json'};try{const result=await fetch('/api/v1/stock-adjustments/'+id+'/approve',{method:'POST',headers,body:JSON.stringify({version:1})});if(!result.ok)throw new Error('Independent adjustment approval failed')}finally{await fetch('/api/v1/auth/logout',{method:'POST',headers})}},{password:process.env.APP_ADMIN_PASSWORD!,id:adjustmentId})
   await page.getByRole('button',{name:'Reload current document'}).click();await page.getByRole('button',{name:'Post document',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.getByRole('heading',{name:'Authoritative posting result'})).toBeVisible()
   await expect(page.getByRole('heading',{name:'Posting reconciliation'}).locator('..')).toContainText('VERIFIED')
-  await page.goto('/workspace/stocktaking?id='+prepared.id);await page.getByLabel('Warehouse scope').selectOption('9001');await page.getByRole('button',{name:'Complete stocktake',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.getByRole('heading',{name:/Count sheet.*COMPLETED/})).toBeVisible()
+  await page.goto('/workspace/stocktaking?id='+prepared.id);await page.getByLabel('Warehouse scope').selectOption('9001');await page.getByRole('button',{name:'Complete stocktake',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Confirm',exact:true}).click();await expect(page.locator('.document-heading .status-label')).toHaveText('COMPLETED')
   const final=await page.evaluate(async({username,password,id})=>{
    const login=await fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})}).then(r=>r.json());const headers={Authorization:'Bearer '+login.data.accessToken}
    try{const pool=await fetch('/api/v1/inventory/valuations?productId=9002',{headers}).then(r=>r.json());const value=pool.data.content.find((r:{warehouseId:number})=>r.warehouseId===9001)

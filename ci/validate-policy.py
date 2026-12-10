@@ -1,0 +1,20 @@
+"""Additional policy checks; actionlint is the authoritative YAML/expression linter."""
+from pathlib import Path
+import re
+
+root=Path(__file__).resolve().parent.parent
+for path in (root/'.github/workflows').glob('*.yml'):
+    text=path.read_text()
+    assert 'timeout-minutes:' in text and 'concurrency:' in text
+    assert 'contents: read' in text and 'ubuntu-24.04' in text
+    assert not any(word in text for word in ('pull_request_target:','secrets: inherit','packages: write','id-token: write','docker push','docker login','self-hosted'))
+    assert not re.search(r'permissions:\s*write-all|:\s*write\s*$',text,re.M)
+    for use in re.findall(r'\buses:\s*(\S+)',text):
+        assert use.startswith('./.github/workflows/') or re.fullmatch(r'[\w.-]+/[\w.-]+@[a-f0-9]{40}',use),use
+    assert 'persist-credentials: false' in text
+ci=(root/'.github/workflows/ci.yml').read_text()
+assert ci.count('ci/pipeline.py backend')==ci.count('ci/pipeline.py frontend')==1
+assert 'retention-days: 3' in ci and 'include-hidden-files: false' in ci
+assert 'github.event.repository.visibility' in ci
+assert 'environment: local-delivery-review' in (root/'.github/workflows/release-review.yml').read_text()
+print('Workflow security/resource policy: PASS')

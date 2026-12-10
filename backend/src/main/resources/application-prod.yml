@@ -1,4 +1,6 @@
 spring:
+  main:
+    banner-mode: "off"
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
@@ -10,3 +12,37 @@ server:
     include-binding-errors: never
     include-stacktrace: never
     include-exception: false
+
+management:
+  server:
+    address: 127.0.0.1
+    port: 9090
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+    jmx:
+      exposure:
+        exclude: "*"
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: false
+
+logging:
+  config: classpath:logback-operations.xml
+  level:
+    org.hibernate.SQL: "OFF"
+    org.hibernate.orm.jdbc.bind: "OFF"
+    org.springframework.web: WARN

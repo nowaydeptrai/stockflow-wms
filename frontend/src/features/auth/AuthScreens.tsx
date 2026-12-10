@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, useId, useRef, useEffect, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router'
 import { ApiError } from '../../shared/api/client'
 import { useAuth } from './auth-context'
@@ -14,6 +14,7 @@ function message(error: unknown, action: 'login' | 'password' | 'logout') {
 }
 
 export function SignIn() {
+  useEffect(()=>{document.title='Sign in | StockFlow WMS'},[])
   const { session, state } = useAuth()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -69,6 +70,7 @@ export function SignIn() {
 }
 
 export function Account() {
+  useEffect(()=>{document.title='Account security | StockFlow WMS'},[])
   const { session, state } = useAuth()
   const [confirmAll, setConfirmAll] = useState(false)
   if (state.status !== 'authenticated') return null
@@ -97,16 +99,19 @@ export function Account() {
 }
 
 export function ChangePassword() {
+  useEffect(()=>{document.title='Change password | StockFlow WMS'},[])
   const { session } = useAuth()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const errorId=useId();const errorRef=useRef<HTMLParagraphElement>(null)
+  function showError(value:string){setError(value);requestAnimationFrame(()=>errorRef.current?.focus())}
   async function change(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
     const data = new FormData(form)
     const next = String(data.get('newPassword'))
     if (!next.trim() || new TextEncoder().encode(next).length > 72 || next !== data.get('confirmPassword')) {
-      setError('Enter matching new passwords no longer than 72 UTF-8 bytes.')
+      showError('Enter matching new passwords no longer than 72 UTF-8 bytes.')
       return
     }
     setBusy(true)
@@ -114,7 +119,7 @@ export function ChangePassword() {
     try {
       await session.changePassword(String(data.get('currentPassword')), next)
     } catch (failure) {
-      setError(message(failure, 'password'))
+      showError(message(failure, 'password'))
     } finally {
       form.reset()
       setBusy(false)
@@ -124,11 +129,11 @@ export function ChangePassword() {
   return <>
     <h1>Change password</h1>
     <p>A password change signs you out on all devices.</p>
-    <form onSubmit={change}>
-      <label>Current password<input name="currentPassword" type="password" autoComplete="current-password" maxLength={256} required /></label>
-      <label>New password<input name="newPassword" type="password" autoComplete="new-password" minLength={12} maxLength={72} required /></label>
-      <label>Confirm new password<input name="confirmPassword" type="password" autoComplete="new-password" required /></label>
-      {error && <p className="notice" role="alert">{error}</p>}
+    <form onSubmit={change} aria-busy={busy}>
+      <label>Current password<input name="currentPassword" type="password" aria-describedby={error?errorId:undefined} autoComplete="current-password" maxLength={256} required /></label>
+      <label>New password<input name="newPassword" type="password" aria-describedby={error?errorId:undefined} autoComplete="new-password" minLength={12} maxLength={72} required /></label>
+      <label>Confirm new password<input name="confirmPassword" type="password" aria-describedby={error?errorId:undefined} autoComplete="new-password" required /></label>
+      {error && <p ref={errorRef} id={errorId} tabIndex={-1} className="notice" role="alert">{error}</p>}
       <button disabled={busy}>{busy ? 'Changing password…' : 'Change password'}</button>
       <Link to="/account">Back to account</Link>
     </form>

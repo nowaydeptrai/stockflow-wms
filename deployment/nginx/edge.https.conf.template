@@ -1,0 +1,100 @@
+worker_processes 1;
+pid /tmp/nginx.pid;
+error_log /dev/null;
+events { worker_connections 1024; }
+http {
+    map $request_method $safe_method {
+        default OTHER; GET GET; HEAD HEAD; POST POST; PUT PUT; PATCH PATCH; DELETE DELETE; OPTIONS OPTIONS;
+    }
+    log_format safe escape=json '{"time":"$time_iso8601","service":"proxy","request_id":"$request_id","method":"$safe_method","status":$status,"duration_s":$request_time,"upstream_status":"$upstream_status","upstream_s":"$upstream_response_time"}';
+    access_log /dev/stdout safe;
+    server_tokens off;
+    resolver 127.0.0.11 valid=5s ipv6=off;
+    client_body_temp_path /tmp/client_temp;
+    proxy_temp_path /tmp/proxy_temp;
+    fastcgi_temp_path /tmp/fastcgi_temp;
+    uwsgi_temp_path /tmp/uwsgi_temp;
+    scgi_temp_path /tmp/scgi_temp;
+    client_max_body_size 1m;
+    client_header_timeout 10s;
+    client_body_timeout 15s;
+    send_timeout 30s;
+    keepalive_timeout 30s;
+    limit_req_zone $binary_remote_addr zone=api:1m rate=50r/s;
+    limit_req_zone $binary_remote_addr zone=browser_auth:1m rate=10r/s;
+    # Login floods must not consume the separate refresh budget of NAT peers.
+    limit_req_zone $binary_remote_addr zone=browser_login:1m rate=5r/s;
+    limit_req_zone $binary_remote_addr zone=browser_refresh:1m rate=20r/s;
+    limit_conn_zone $binary_remote_addr zone=connections:1m;
+    limit_req_status 429;
+    limit_conn_status 429;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_prefer_server_ciphers off;
+    ssl_session_tickets off;
+    ssl_session_cache shared:TLS:1m;
+    ssl_session_timeout 10m;
+
+    # Private liveness only; neither this port nor upstream ports are published.
+    server {
+        listen 127.0.0.1:8081;
+        access_log off;
+        location = /healthz { default_type text/plain; return 200 "ok\n"; }
+        location / { return 404; }
+    }
+    server { listen 8080 default_server; server_name _; return 421; }
+    server {
+        listen 8080;
+        server_name @@HOST@@;
+        return 308 https://@@AUTHORITY@@$request_uri;
+    }
+    server { listen 8443 ssl default_server; ssl_reject_handshake on; return 421; }
+    map $http_origin $business_origin {
+        default $http_origin;
+        "https://@@AUTHORITY@@" "";
+    }
+    server {
+        listen 8443 ssl;
+        server_name @@HOST@@;
+        ssl_certificate /run/secrets/tls.crt;
+        ssl_certificate_key /run/secrets/tls.key;
+        include /etc/stockflow/security-headers.inc;
+        # Local trusted deployment: no preload or includeSubDomains policy.
+        add_header Strict-Transport-Security "max-age=86400" always;
+        add_header X-Request-ID $request_id always;
+        limit_conn connections 32;
+        set $backend http://backend:8080;
+        set $frontend http://frontend:8080;
+        location = /healthz { access_log off; default_type text/plain; return 200 "ok\n"; }
+        location ^~ /actuator { return 404; }
+        location = /api { return 404; }
+        location = /api/v1/auth/browser/login {
+            limit_req zone=browser_login burst=10 nodelay;
+            include /etc/stockflow/proxy-headers.inc;
+            proxy_set_header Origin $http_origin;
+            proxy_pass $backend$request_uri;
+        }
+        location = /api/v1/auth/browser/refresh {
+            limit_req zone=browser_refresh burst=60 nodelay;
+            include /etc/stockflow/proxy-headers.inc;
+            proxy_set_header Origin $http_origin;
+            proxy_pass $backend$request_uri;
+        }
+        location ^~ /api/v1/auth/browser/ {
+            limit_req zone=browser_auth burst=20 nodelay;
+            include /etc/stockflow/proxy-headers.inc;
+            proxy_set_header Origin $http_origin;
+            proxy_pass $backend$request_uri;
+        }
+        location /api/ {
+            limit_req zone=api burst=100 nodelay;
+            include /etc/stockflow/proxy-headers.inc;
+            proxy_set_header Origin $business_origin;
+            proxy_pass $backend$request_uri;
+        }
+        location / {
+            include /etc/stockflow/proxy-headers.inc;
+            proxy_pass $frontend$request_uri;
+        }
+    }
+}

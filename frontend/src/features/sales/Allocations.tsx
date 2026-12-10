@@ -1,3 +1,4 @@
+import { SourceLineOption, WorkflowEvidence } from '../purchasing/DocumentView'
 import {guardedReview,pendingReview} from '../../shared/recovery/review'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {Link,useBlocker} from 'react-router'
@@ -69,10 +70,10 @@ export function Allocations({id,revision,changed,confirmed,lines,warehouse}:{id:
   <p>Choose one balance and a stable order line. Release and consumption always use the whole reservation.</p>
   <Link to="/workspace/inventory-balances" target="_blank" rel="noopener">Inspect inventory balances</Link>
   <form className="catalog-filters" onSubmit={event=>{event.preventDefault();setFilter(String(new FormData(event.currentTarget).get('line')??''));setPage(0)}}>
-   <label>Source line filter<select aria-label="Source line filter" name="line"><option value="">All source lines</option>{lines.map(line=><option key={text(line.id)} value={text(line.id)}>Line {text(line.id)} · product {text(line.productId)}</option>)}</select></label><Button type="submit">Filter reservations</Button>
+   <label>Source line filter<select aria-label="Source line filter" name="line"><option value="">All source lines</option>{lines.map(line=><SourceLineOption key={text(line.id)} line={line} quantityField="quantity"/>)}</select></label><Button type="submit">Filter reservations</Button>
   </form>
   {confirmed&&<form className="catalog-filters" onSubmit={allocate}>
-   <label>Sales order line ID<select aria-label="Sales order line ID" name="line" required value={reserveLine} onChange={e=>setReserveLine(e.target.value)}><option value="">Select an owned source line</option>{lines.map(line=><option key={text(line.id)} value={text(line.id)}>Line {text(line.id)} · product {text(line.productId)}</option>)}</select></label>
+   <label>Sales order line ID<select aria-label="Sales order line ID" name="line" required value={reserveLine} onChange={e=>setReserveLine(e.target.value)}><option value="">Select an owned source line</option>{lines.map(line=><SourceLineOption key={text(line.id)} line={line} quantityField="quantity"/>)}</select></label>
    <Lookup key={reserveLine} name="balance" label="Inventory balance ID" path={product?'/inventory/balances':null} grant="INVENTORY_READ" searchKey="locationId" filters={{warehouseId:warehouse,productId:product}}/>
    <label>Base quantity<Input name="quantity" required inputMode="decimal"/></label>
    <Button type="submit" disabled={busy||Boolean(intent)||Boolean(reviewRequired)}>Reserve quantity</Button>
@@ -81,7 +82,7 @@ export function Allocations({id,revision,changed,confirmed,lines,warehouse}:{id:
   {error&&<Notification error>{error}</Notification>}
   {intent&&<Button disabled={busy} onClick={()=>void execute(intent)}>Recover original reservation operation</Button>}
   {!result.data?<ReadFeedback error={result.error} retry={result.refresh}/>:<>
-   {rows(result.data.content).map(row=><section className="surface" key={text(row.id)}><FactView value={row}/>
+   {rows(result.data.content).map(row=><section className="surface" key={text(row.id)}><WorkflowEvidence value={row} warehouse={warehouse}/>
     {confirmed&&row.status==='ACTIVE'&&<>
      <Button disabled={busy||Boolean(intent)||Boolean(reviewRequired)} onClick={()=>setRelease(text(row.id))}>Release whole reservation {text(row.id)}</Button>
      <Button onClick={()=>void preselect(text(row.id))}>Preselect reservation {text(row.id)}</Button>

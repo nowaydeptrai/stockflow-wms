@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+  <appender name="SAFE_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder class="com.nguyentandung.stockflow.wms.operations.SafeJsonEncoder"/>
+  </appender>
+  <root level="INFO"><appender-ref ref="SAFE_CONSOLE"/></root>
+</configuration>

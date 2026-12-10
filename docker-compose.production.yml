@@ -1,0 +1,240 @@
+name: ${PROD_PROJECT_NAME:?Use a dedicated production project name}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "3"
+
+x-app-hardening: &app-hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging: *logging
+
+services:
+  postgres:
+    image: ${PROD_POSTGRES_IMAGE:-postgres:16@sha256:07abc3f43c9395b0bdbbab36bc25ddb0e8d83cd4fcafb5fb7d6abe14ff156dd8}
+    pull_policy: never
+    environment:
+      POSTGRES_DB: stockflow
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/db-admin-password
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale-provider=icu --icu-locale=und
+    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=40, -c, work_mem=4MB,
+              -c, log_statement=none, -c, log_min_error_statement=panic,
+              -c, log_min_messages=fatal, -c, log_parameter_max_length_on_error=0,
+              -c, log_error_verbosity=terse]
+    secrets:
+      - source: db_admin_password
+        target: db-admin-password
+      - source: db_migration_password
+        target: db-migration-password
+      - source: db_runtime_password
+        target: db-runtime-password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - type: bind
+        source: ./deployment/postgres/init-roles.sh
+        target: /docker-entrypoint-initdb.d/10-stockflow-roles.sh
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U postgres -d stockflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    stop_grace_period: 60s
+    cpus: ${PROD_PG_CPUS:-0.5}
+    mem_limit: ${PROD_PG_MEMORY:-256m}
+    pids_limit: 96
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID]
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m,mode=1777", "/var/run/postgresql:rw,noexec,nosuid,size=16m,mode=1777"]
+    logging: *logging
+
+  migrator:
+    image: ${PROD_MIGRATOR_IMAGE:-stockflow-migrator:phase133}
+    pull_policy: never
+    build:
+      context: ./deployment/migration
+      args:
+        BACKEND_IMAGE: ${PROD_BACKEND_IMAGE:-stockflow-backend:phase131}
+    <<: *app-hardening
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/stockflow
+      DB_USERNAME: stockflow_migrator
+      DB_PASSWORD_FILE: /run/secrets/db-migration-password
+    secrets:
+      - source: db_migration_password
+        target: db-migration-password
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=128m,mode=1777"]
+    networks: [database]
+    depends_on:
+      postgres: {condition: service_healthy, restart: true}
+    healthcheck: {disable: true}
+    restart: "no"
+    stop_grace_period: 30s
+    cpus: ${PROD_MIGRATOR_CPUS:-1.0}
+    mem_limit: ${PROD_MIGRATOR_MEMORY:-512m}
+    pids_limit: 128
+
+  backend:
+    image: ${PROD_BACKEND_IMAGE:-stockflow-backend:phase131}
+    pull_policy: never
+    <<: *app-hardening
+    entrypoint: [/bin/sh, /run/stockflow-ops/backend-start.sh]
+    volumes:
+      - type: bind
+        source: ./deployment/secrets/backend-start.sh
+        target: /run/stockflow-ops/backend-start.sh
+        read_only: true
+        bind: {create_host_path: false}
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_URL: jdbc:postgresql://postgres:5432/stockflow
+      DB_USERNAME: stockflow_runtime
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt-private.pem
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt-public.pem
+      JWT_ISSUER: ${PROD_JWT_ISSUER:?Set an isolated deployment issuer}
+      JWT_AUDIENCE: ${PROD_JWT_AUDIENCE:?Set an isolated deployment audience}
+      BROWSER_AUTH_ORIGIN: ${PROD_BROWSER_ORIGIN:?Set the exact planned HTTPS origin}
+      CORS_ALLOWED_ORIGINS: ""
+      SPRING_FLYWAY_ENABLED: "false"
+      APP_ADMIN_BOOTSTRAP_ENABLED: "false"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "5"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      SPRING_DATASOURCE_HIKARI_CONNECTION_TIMEOUT: "3000"
+      SPRING_DATASOURCE_HIKARI_VALIDATION_TIMEOUT: "1000"
+    # Canonical property names avoid environment-name ambiguity for dashed keys.
+    command:
+      - --server.forward-headers-strategy=native
+      - --server.tomcat.remoteip.internal-proxies=${PROD_TRUSTED_PROXY_REGEX:?Use deployment/stack.py to validate proxy trust}
+      - --server.tomcat.remoteip.trusted-proxies=^$$
+      - --server.tomcat.remoteip.remote-ip-header=x-forwarded-for
+      - --server.tomcat.remoteip.protocol-header=x-forwarded-proto
+      - --server.tomcat.remoteip.host-header=x-forwarded-host
+      - --server.tomcat.remoteip.port-header=x-forwarded-port
+    secrets:
+      - source: db_runtime_password
+        target: /run/stockflow-db/spring.datasource.password
+      - source: jwt_private_key
+        target: jwt-private.pem
+      - source: jwt_public_key
+        target: jwt-public.pem
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=128m,mode=1777"]
+    networks:
+      application:
+        ipv4_address: ${PROD_BACKEND_APP_IP:?Use the guarded deterministic backend address}
+      database: {}
+    depends_on:
+      migrator: {condition: service_completed_successfully, restart: true}
+      postgres: {condition: service_healthy, restart: true}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    cpus: ${PROD_BACKEND_CPUS:-1.0}
+    mem_limit: ${PROD_BACKEND_MEMORY:-768m}
+    pids_limit: 256
+
+  frontend:
+    image: ${PROD_FRONTEND_IMAGE:-stockflow-frontend:phase132}
+    pull_policy: never
+    <<: *app-hardening
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=32m,mode=1777"]
+    volumes:
+      - type: bind
+        source: ${PROD_PROXY_CONFIG_DIR:?Set a dedicated generated configuration directory}/frontend.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PROD_PROXY_CONFIG_DIR}/security-headers.inc
+        target: /etc/stockflow/security-headers.inc
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [web]
+    depends_on:
+      backend: {condition: service_healthy, restart: true}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    cpus: ${PROD_FRONTEND_CPUS:-0.25}
+    mem_limit: ${PROD_FRONTEND_MEMORY:-64m}
+    pids_limit: 32
+
+  proxy:
+    # Reuse the accepted non-root Nginx runtime, without another registry pull.
+    image: ${PROD_FRONTEND_IMAGE:-stockflow-frontend:phase132}
+    pull_policy: never
+    <<: *app-hardening
+    user: "101:101"
+    entrypoint: [nginx]
+    command: [-c, /etc/stockflow/proxy.conf, -g, "daemon off;"]
+    volumes:
+      - type: bind
+        source: ${PROD_PROXY_CONFIG_DIR:?Set the generated proxy configuration directory}
+        target: /etc/stockflow
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=32m,mode=1777"]
+    secrets:
+      - source: tls_certificate
+        target: tls.crt
+      - source: tls_private_key
+        target: tls.key
+    ports:
+      - "127.0.0.1:${PROD_HTTP_PORT:-8088}:8080"
+      - "127.0.0.1:${PROD_HTTPS_PORT:-8443}:8443"
+    networks:
+      edge: {}
+      web: {}
+      application:
+        ipv4_address: ${PROD_PROXY_APP_IP:?Set the dedicated trusted ingress address}
+    depends_on:
+      frontend: {condition: service_healthy, restart: true}
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -T 2 -O - http://127.0.0.1:8081/healthz | grep -qx ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    stop_signal: SIGQUIT
+    stop_grace_period: 30s
+    cpus: ${PROD_PROXY_CPUS:-0.25}
+    mem_limit: ${PROD_PROXY_MEMORY:-64m}
+    pids_limit: 32
+
+networks:
+  edge: {}
+  web: {internal: true}
+  application:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${PROD_APP_SUBNET:?Set an isolated private application subnet}
+  database: {internal: true}
+
+volumes:
+  pgdata:
+    labels:
+      stockflow.postgres-image-id: ${PROD_POSTGRES_EXPECTED_ID:-legacy}
+
+secrets:
+  db_admin_password:
+    file: ${PROD_DB_ADMIN_PASSWORD_FILE:?Set an external admin password file}
+  db_migration_password:
+    file: ${PROD_DB_MIGRATION_PASSWORD_FILE:?Set an external migration password file}
+  db_runtime_password:
+    file: ${PROD_DB_RUNTIME_PASSWORD_FILE:?Set an external runtime password file}
+  jwt_private_key:
+    file: ${PROD_JWT_PRIVATE_KEY_FILE:?Set the isolated private key file}
+  jwt_public_key:
+    file: ${PROD_JWT_PUBLIC_KEY_FILE:?Set the isolated public key file}
+  tls_certificate:
+    file: ${PROD_TLS_CERT_FILE:?Set a TLS certificate chain file}
+  tls_private_key:
+    file: ${PROD_TLS_KEY_FILE:?Set the TLS private key file}

@@ -61,7 +61,7 @@ test('guard, cookie rotation coordination and cross-tab logout in a real browser
     databases: (await indexedDB.databases()).length,
   }))).toEqual({ local: ['stockflow.session-boundary'], session: [], databases: 0 })
 
-  await page.locator('summary').click()
+  await page.locator('.workspace-top .disclosure > summary').click()
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expect(other).toHaveURL(origin + '/login')
   await other.reload()
@@ -94,7 +94,7 @@ test('live login, refresh on reload and revoke current session', async ({ page, 
     await expect(other.getByRole('heading', { name: 'Warehouse workspace' })).toBeVisible()
     const rotated = (await context.cookies(origin + auth + '/refresh')).find(c => c.name === '__Secure-StockFlowRefresh')
     expect(Boolean(rotated?.value && rotated.value !== cookie?.value)).toBe(true)
-    await page.locator('summary').click()
+    await page.locator('.workspace-top .disclosure > summary').click()
     await Promise.all([
       page.waitForResponse(response => response.url() === origin + auth + '/logout' && response.ok()),
       page.getByRole('button', { name: 'Sign out', exact: true }).click(),

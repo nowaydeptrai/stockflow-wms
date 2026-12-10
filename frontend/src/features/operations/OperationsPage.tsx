@@ -1,4 +1,5 @@
-﻿import {useState,type FormEvent} from 'react'
+import { DocumentDetail, DocumentList, WorkflowEvidence } from '../purchasing/DocumentView'
+import {useState,type FormEvent} from 'react'
 import {useSearchParams} from 'react-router'
 import {useAuth} from '../auth/auth-context'
 import {useWarehouseScope} from '../../app/warehouse-scope'
@@ -6,7 +7,6 @@ import {query} from '../catalog/contracts'
 import {useCatalogRead,catalogMessage} from '../catalog/read'
 import {ReadFeedback} from '../catalog/ReadFeedback'
 import {facts,rows,text} from '../purchasing/contracts'
-import {FactView} from '../purchasing/FactView'
 import {Posting} from '../purchasing/Posting'
 import {Button,Card,Dialog,EmptyState,Input,Notification,PageHeader,Pagination,Select,Unauthorized} from '../../shared/ui/controls'
 import {int64} from '../../shared/api/numbers'
@@ -18,14 +18,14 @@ export function OperationsPage({kind}:{kind:OperationKind}){
  const grants=state.status==='authenticated'?state.user.permissions:[]
  const prefix=kind==='stock-transfers'?'STOCK_TRANSFER':'STOCK_ADJUSTMENT'
  if(state.status!=='authenticated'||!grants.includes(prefix+'_READ'))return <Unauthorized/>
- if(!scope.selection||scope.selection==='all')return <EmptyState>Select an active authorized warehouse.</EmptyState>
+ if(!scope.selection||scope.selection==='all')return <><PageHeader title={kind==='stock-transfers'?'Stock transfers':'Stock adjustments'}/><EmptyState>Select an active authorized warehouse.</EmptyState></>
  return <OperationWorkspace key={kind+scope.selection+JSON.stringify(state.user)} kind={kind} warehouse={scope.selection} grants={grants} userId={state.user.id}/>
 }
 function Reconciliation({kind,id,revision,grants}:{kind:OperationKind;id:string;revision:number;grants:string[]}){
  const [cursor,setCursor]=useState('')
  const result=useCatalogRead(query(`/${kind}/${id}/reconciliation`,{afterMovementId:cursor,limit:20}),revision,value=>detailDocument(value,grants))
  return <Card><h2>Posting reconciliation</h2>{!result.data?<ReadFeedback error={result.error} retry={result.refresh}/>:<>
-  <FactView value={result.data}/>
+  <WorkflowEvidence value={result.data}/>
   {text(result.data.nextAfterId)&&<Button onClick={()=>setCursor(text(result.data!.nextAfterId))}>Next movements</Button>}
  </>}</Card>
 }
@@ -86,17 +86,8 @@ function OperationWorkspace({kind,warehouse,grants,userId}:{kind:OperationKind;w
   </Card>}
   {!result.data?<ReadFeedback error={result.error} retry={result.refresh}/>:!scopeAllowed?<EmptyState>Both active transfer warehouses must be authorized.</EmptyState>:
    id&&document?<>
-    <Card><h2>{text(document.code)} · {status}</h2>
-     {transfer?<p className="status-label">Source warehouse {text(document.sourceWarehouseId)} → Destination warehouse {text(document.destinationWarehouseId)}</p>:
-      <p className="status-label">Signed stock correction · Warehouse {text(document.warehouseId)}</p>}
-     <h3>Workflow history</h3>
-     <ol aria-label="Document workflow history">
-      {(['created','submitted','approved','cancelled'] as const).map(step=>text(document[step+'At'])&&<li key={step}>
-       {step} · <time dateTime={text(document[step+'At'])}>{text(document[step+'At'])}</time> · User {text(document[step+'By'])}
-      </li>)}
-     </ol>
-     {!transfer&&rows(result.data.lines).map(line=><p key={text(line.id)}>Line {text(line.id)} · {line.direction==='INCREASE'?'+':'−'}{text(line.baseQuantity)} base units · Location {text(line.locationId)}</p>)}
-     <FactView value={result.data}/>
+    <Card><DocumentDetail detail={result.data} header={document} warehouse={warehouse}/>
+     {!transfer&&<p>Quantities are positive magnitudes. The saved direction determines increase or decrease.</p>}
     </Card>
     <div className="catalog-actions">
      {status==='DRAFT'&&grants.includes(prefix+'_CREATE')&&<Button disabled={busy} onClick={()=>setEdit(true)}>Edit draft</Button>}
@@ -112,16 +103,14 @@ function OperationWorkspace({kind,warehouse,grants,userId}:{kind:OperationKind;w
      <Posting key={kind+id} family={kind} header={document} detail={result.data} changed={changed}/>}
     {grants.includes('INVENTORY_READ')&&<Reconciliation key={kind+id+'-reconciliation'} kind={kind} id={id} revision={revision} grants={grants}/>}
    </>:<>
-    {!rows(result.data.content).length?<EmptyState>No authorized documents match this view.</EmptyState>:rows(result.data.content).map(row=><Card key={text(row.id)}>
-     <Button onClick={()=>open(text(row.id))}>{text(row.code)}</Button> · {text(row.status)}
-    </Card>)}
+    {!rows(result.data.content).length?<EmptyState>No authorized documents match this view.</EmptyState>:<DocumentList data={rows(result.data.content)} open={open} warehouse={warehouse} label={transfer?'Stock transfers':'Stock adjustments'}/>}
     <Pagination page={page} hasNext={BigInt((page+1)*20)<BigInt(text(result.data.totalElements))} change={setPage}/>
    </>}
   {edit&&<OperationEditor kind={kind} detail={id?result.data:undefined} close={()=>setEdit(false)} saved={open}/>}
   {action&&document&&<Dialog title={action+' operational document'} close={()=>{if(!busy)setAction('')}}>
    <p>Confirm {action} for {text(document.code)} at version {text(document.version)}.</p>
    {action==='cancel'&&<label>Cancellation reason<Input required maxLength={500} value={reason} onChange={event=>setReason(event.target.value)}/></label>}
-   <Button disabled={busy} onClick={()=>void transition()}>Confirm</Button>
+   <div className="catalog-actions"><Button className="secondary" disabled={busy} onClick={()=>setAction('')}>Keep document</Button><Button disabled={busy} onClick={()=>void transition()}>Confirm</Button></div>
   </Dialog>}
  </>
 }

@@ -1,3 +1,4 @@
+import { ScopedWarehousePicker } from '../catalog/ScopedWarehousePicker'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {useBlocker} from 'react-router'
 import {useAuth} from '../auth/auth-context'
@@ -26,6 +27,7 @@ export function OperationEditor({kind,detail,close,saved}:{kind:OperationKind;de
  const [busy,setBusy]=useState(false)
  const [discard,setDiscard]=useState(false)
  const [error,setError]=useState('')
+ const errorSummary=useRef<HTMLDivElement>(null)
  const [blocked,setBlocked]=useState(false)
  const dirty=useRef(false)
  const blocker=useBlocker(()=>dirty.current)
@@ -61,7 +63,7 @@ export function OperationEditor({kind,detail,close,saved}:{kind:OperationKind;de
   }catch(failure){
    setError(failure instanceof Error&&!('status'in failure)?failure.message:catalogMessage(failure,true))
    if(failure&&typeof failure==='object'&&'status'in failure&&[0,403,409].includes(Number(failure.status)))setBlocked(true)
-  }finally{setBusy(false)}
+  ;requestAnimationFrame(()=>errorSummary.current?.focus())}finally{setBusy(false)}
  }
  return <Dialog title={(document?'Edit ':'Create ')+(transfer?'stock transfer':'stock adjustment')} close={requestClose}>
   {linked&&<Notification>Count-generated lines are immutable. Use stocktake investigation and supported cancellation/replacement.</Notification>}
@@ -69,26 +71,22 @@ export function OperationEditor({kind,detail,close,saved}:{kind:OperationKind;de
    <Button onClick={()=>{dirty.current=false;if(blocker.state==='blocked')blocker.proceed();close()}}>Discard changes</Button>
    <Button onClick={()=>{setDiscard(false);if(blocker.state==='blocked')blocker.reset()}}>Keep editing</Button>
   </Notification>}
-  <form onSubmit={save} onChange={()=>{dirty.current=true}}>
+  <form className="document-editor" onSubmit={save} onChange={event=>{if(event.target instanceof HTMLInputElement&&event.target.type==='search')return;dirty.current=true}}>
    <fieldset className="catalog-fields" disabled={busy||discard||blocked}>
-    {(transfer?['sourceWarehouseId','destinationWarehouseId']:['warehouseId']).map(key=><label key={key}>
-     {key==='sourceWarehouseId'?'Source warehouse':key==='destinationWarehouseId'?'Destination warehouse':'Warehouse'}
-     <Select name={key} aria-label={key==='sourceWarehouseId'?'Source warehouse':key==='destinationWarehouseId'?'Destination warehouse':'Warehouse'}
-      disabled={Boolean(document)} defaultValue={text(document?.[key])||scope.selection} required onChange={e=>{if(key==='destinationWarehouseId')setDestinationWarehouse(e.target.value);else setSourceWarehouse(e.target.value);setLines(current=>current.map(row=>({...row,values:{...row.values,...(key==='destinationWarehouseId'?{destinationLocationId:''}:transfer?{sourceLocationId:'',batchId:''}:{locationId:'',batchId:''})}})))}}>
-      <option value="">Select an authorized warehouse</option>
-      {scope.options.map(warehouse=><option key={warehouse.id} value={warehouse.id}>{warehouse.code} · {warehouse.name}</option>)}
-     </Select>
-    </label>)}
+    {(transfer?['sourceWarehouseId','destinationWarehouseId']:['warehouseId']).map(key=><ScopedWarehousePicker key={key} name={key}
+     label={key==='sourceWarehouseId'?'Source warehouse':key==='destinationWarehouseId'?'Destination warehouse':'Warehouse'}
+     value={key==='destinationWarehouseId'?destinationWarehouse:sourceWarehouse} disabled={Boolean(document)}
+     onPick={value=>{if(key==='destinationWarehouseId')setDestinationWarehouse(value);else setSourceWarehouse(value);setLines(current=>current.map(row=>({...row,values:{...row.values,...(key==='destinationWarehouseId'?{destinationLocationId:''}:transfer?{sourceLocationId:'',batchId:''}:{locationId:'',batchId:''})}})))}}/>)}
     <label>Document date<Input name="documentDate" type="date" defaultValue={text(document?.documentDate)}/></label>
     <label>Note<Input name="note" maxLength={2000} defaultValue={text(document?.note)}/></label>
     {!transfer&&<label>Adjustment reason<Input name="reason" required maxLength={500} defaultValue={text(document?.reason)}/></label>}
    </fieldset>
    {lines.map((line,index)=>{
     const protectedIncrease=!transfer&&line.original?.direction==='INCREASE'&&!cost
-    return <fieldset key={line.key} className="surface" disabled={busy||discard||blocked||protectedIncrease||linked}><legend>Line {index+1}{line.id?' · ID '+line.id:''}</legend>
+    return <fieldset key={line.key} className="surface document-line-editor" aria-describedby={error?'operations-editor-error':undefined} disabled={busy||discard||blocked||protectedIncrease||linked}><legend>Line {index+1}{line.id?' · ID '+line.id:''}</legend>
      <ReferencePicker name={'product-'+line.key} label="Product" resource="products" value={line.values.productId} onPick={value=>update(line.key,'productId',value)}/>
-     {(transfer?['sourceLocationId','destinationLocationId']:['locationId']).map(key=><LocationPicker key={key} name={key+line.key} label={key==='sourceLocationId'?'Source location ID':key==='destinationLocationId'?'Destination location ID':'Location ID'} warehouse={key==='destinationLocationId'?destinationWarehouse:sourceWarehouse} value={line.values[key]??''} onPick={value=>update(line.key,key,value)}/>)}
-     <BatchPicker name={'batch-'+line.key} label="Batch ID (tracked products)" warehouse={sourceWarehouse} product={line.values.productId} optional value={line.values.batchId??''} onPick={value=>update(line.key,'batchId',value)}/>
+     {(transfer?['sourceLocationId','destinationLocationId']:['locationId']).map(key=><LocationPicker key={key} name={key+line.key} label={key==='sourceLocationId'?'Source location':key==='destinationLocationId'?'Destination location':'Location'} warehouse={key==='destinationLocationId'?destinationWarehouse:sourceWarehouse} value={line.values[key]??''} onPick={value=>update(line.key,key,value)}/>)}
+     <BatchPicker name={'batch-'+line.key} label="Batch (tracked products)" warehouse={sourceWarehouse} product={line.values.productId} optional value={line.values.batchId??''} onPick={value=>update(line.key,'batchId',value)}/>
      <ReferencePicker name={'unit-'+line.key} label="Entered unit" resource="units" value={line.values.enteredUnitId} onPick={value=>update(line.key,'enteredUnitId',value)}/>
      <label>Positive quantity magnitude<Input required inputMode="decimal" value={line.values.enteredQuantity??''} onChange={event=>update(line.key,'enteredQuantity',event.target.value)}/></label>
      {!transfer&&<>
@@ -103,8 +101,8 @@ export function OperationEditor({kind,detail,close,saved}:{kind:OperationKind;de
     </fieldset>
    })}
    {resolver&&!linked&&<Button disabled={busy||discard||blocked||lines.length>=200} onClick={()=>{dirty.current=true;setLines(current=>[...current,{key:crypto.randomUUID(),values:transfer?{}:{direction:'DECREASE'}}])}}>Add line</Button>}
-   {error&&<Notification error>{error}</Notification>}
-   <div className="catalog-actions"><Button type="submit" disabled={busy||discard||blocked}>Save draft</Button><Button disabled={busy} onClick={requestClose}>Cancel</Button></div>
+   {error&&<div id="operations-editor-error" ref={errorSummary} tabIndex={-1}><Notification error>{error}</Notification></div>}
+   <div className="catalog-actions document-editor-actions"><Button type="submit" disabled={busy||discard||blocked}>Save draft</Button><Button disabled={busy} onClick={requestClose}>Cancel</Button></div>
   </form>
  </Dialog>
 }

@@ -1,3 +1,5 @@
+import { EntityReference } from '../catalog/EntityReference'
+import { BusinessValue } from '../../shared/ui/BusinessValue'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useAuth } from '../auth/auth-context'
@@ -9,11 +11,14 @@ import { query } from '../catalog/contracts'
 import { Button, Card, EmptyState, Input, Notification, PageHeader, Pagination, Select, Table, Unauthorized } from '../../shared/ui/controls'
 import {ReferencePicker,LocationPicker,BatchPicker} from '../catalog/Lookup'
 import { heading, inventoryPage, inventoryPath, inventoryRow, inventoryViews, type InventoryRow, type InventoryView } from './contracts'
+import { FactView } from '../purchasing/FactView'
+import { isExactNumeric } from '../../shared/ui/value-presentation'
 
 function valueCell(value: InventoryRow[string], key: string): ReactNode {
   if (value === null) return key === 'expiresOn' ? 'No expiry date recorded' : key === 'batchId' ? 'No batch' : key === 'conversion' ? 'Historical conversion evidence unavailable' : '—'
-  if (typeof value === 'object') return <dl>{Object.entries(value).map(([name,v]) => <div key={name}><dt>{heading(name)}</dt><dd>{valueCell(v,name)}</dd></div>)}</dl>
-  return value ?? 'Not provided'
+  if (typeof value === 'object') return <FactView value={value} compact />
+  if (typeof value === 'string' && ['movementType','sourceType','direction'].includes(key)) return <span className="business-enum" title={value}>{value.replaceAll('_',' ').toLowerCase()}</span>
+  return typeof value === 'string' && (isExactNumeric(value) && ['physicalQuantity','reservedQuantity','availableQuantity','quantity','inventoryValue','averageCost'].includes(key) || key==='postedAt') ? <BusinessValue value={value} date={key==='postedAt'}/> : value ?? 'Not provided'
 }
 
 export function InventoryPage({ module }: { module: 'inventory-balances' | 'inventory-movements' | 'batches' }) {
@@ -42,6 +47,7 @@ function InventoryResults({ view, warehouse }: { view: InventoryView; warehouse:
   const [params, setParams] = useSearchParams()
   const [filters, setFilters] = useState<Record<string,string>>(() => Object.fromEntries(inventoryViews[view].filters.flatMap(field => params.get(field) ? [[field,params.get(field)!]] : [])))
   const [page, setPage] = useState(0)
+  const [filterReset, resetFilters] = useState(0)
   const [error, setError] = useState('')
   const definition = inventoryViews[view]
   const id = params.get('id')
@@ -77,21 +83,22 @@ function InventoryResults({ view, warehouse }: { view: InventoryView; warehouse:
       setFilters(values); setPage(0); setError('')
     } catch(failure) {setError(failure instanceof Error ? failure.message : 'Check filters.')}
   }
-  function open(rowId: string) { const next=new URLSearchParams(params); next.set('id',rowId); setParams(next) }
-  return <>
-    {id ? <Button className="secondary" onClick={()=>{const next=new URLSearchParams(params);next.delete('id');setParams(next)}}>Back to list</Button> :
-      <Card><form className="catalog-filters" onSubmit={apply}>
-        {fields.map(field=>field==='productId'?<ReferencePicker key={field} name={field} label={heading(field)} resource="products" optional={view!=='availability'} value={filters[field]}/>:field==='locationId'?<LocationPicker key={field} name={field} label={heading(field)} warehouse={warehouse} optional value={filters[field]}/>:field==='batchId'?<BatchPicker key={field} name={field} label={heading(field)} warehouse={warehouse} optional value={filters[field]}/>:<label key={field}>{heading(field)}
+  function renderFields(advanced:boolean) { return <>{fields.filter(field=>advanced !== ['productId','locationId','movementType','batchNumber'].includes(field)).map(field=>field==='productId'?<ReferencePicker key={field} name={field} label="Product" resource="products" optional={view!=='availability'} value={filters[field]}/>:field==='locationId'?<LocationPicker key={field} name={field} label="Location" warehouse={warehouse} optional value={filters[field]}/>:field==='batchId'?<BatchPicker key={field} name={field} label="Batch" warehouse={warehouse} optional value={filters[field]}/>:<label key={field}>{heading(field)}
           {field==='movementType' || field==='direction' || field==='sourceType' ? <Select name={field}>
             <option value="">Any</option>
             {(field==='movementType' ? ['RECEIPT','ISSUE','TRANSFER_OUT','TRANSFER_IN','ADJUSTMENT'] :
-              field==='direction' ? ['IN','OUT'] : Object.keys(sourcePermissions).filter(type=>grants.includes(sourcePermissions[type]))).map(v=><option key={v}>{v}</option>)}
+              field==='direction' ? ['IN','OUT'] : Object.keys(sourcePermissions).filter(type=>grants.includes(sourcePermissions[type]))).map(v=><option key={v} value={v}>{v.replaceAll('_',' ').toLowerCase()}</option>)}
           </Select> : <Input name={field} defaultValue={filters[field]}
             placeholder={field.startsWith('posted') ? '2026-12-01T00:00:00+07:00' : undefined} />}
-        </label>)}
+        </label>)}</> }
+  function open(rowId: string) { const next=new URLSearchParams(params); next.set('id',rowId); setParams(next) }
+  return <>
+    {id ? <Button className="secondary" onClick={()=>{const next=new URLSearchParams(params);next.delete('id');setParams(next)}}>Back to list</Button> :
+      <Card><form key={filterReset} className="catalog-filters" onSubmit={apply} onReset={()=>{setFilters({});setPage(0);setError('');resetFilters(n=>n+1)}}>
+        {[false,true].map(advanced=><div key={String(advanced)} className={advanced?'advanced-filter-group':'primary-filter-group'}>{advanced?<details className="advanced-filters"><summary>More filters</summary><div className="catalog-filters">{renderFields(true)}</div></details>:renderFields(false)}</div>)}
         {definition.sorts.length>0 && <label>Sort<Select name="sort"><option value="">Default</option>
-          {definition.sorts.map(sort=><option key={sort}>{sort}</option>)}</Select></label>}
-        <Button type="submit">Apply filters</Button>
+          {definition.sorts.map(sort=><option key={sort} value={sort}>{heading(sort.split(',')[0])} / {sort.endsWith('desc')?'descending':'ascending'}</option>)}</Select></label>}
+        <Button type="submit">Apply filters</Button><Button type="reset" className="secondary">Clear filters</Button>
       </form></Card>}
     {error && <Notification error>{error}</Notification>}
     {view==='availability' && <p>Available quantity is physical minus reserved. Allocation eligibility is checked separately.</p>}
@@ -100,9 +107,9 @@ function InventoryResults({ view, warehouse }: { view: InventoryView; warehouse:
       !result.data ? <ReadFeedback error={result.error} retry={result.refresh}/> :
       result.data.rows.length===0 ? <EmptyState>No authorized records match these filters.</EmptyState> :
       <><Table aria-label={definition.title}><thead><tr>{definition.fields.map(field=><th key={field} scope="col">{heading(field)}</th>)}</tr></thead>
-        <tbody>{result.data.rows.map((row,index)=><tr key={String(row.id ?? index)}>{definition.fields.map(field=><td key={field}>
+        <tbody>{result.data.rows.map((row,index)=><tr key={String(row.id ?? index)}>{definition.fields.map(field=><td key={field} className={isExactNumeric(row[field]) && !field.endsWith('Id') && field!=='id'?'numeric-cell':undefined}>
           {field==='id' && typeof row.id==='string' ? <Button className="secondary" onClick={()=>open(row.id as string)}>{row.id}</Button> :
-            field==='productId' && grants.includes('PRODUCT_READ') ? <Link to={'/workspace/products?id='+row.productId}>{valueCell(row[field],field)}</Link> :
+            field==='productId' && grants.includes('PRODUCT_READ') ? <Link to={'/workspace/products?id='+row.productId}><EntityReference resource="products" id={String(row.productId)}/></Link> : ['baseUnitId','warehouseId','locationId'].includes(field) && typeof row[field]==='string' ? <EntityReference resource={field==='baseUnitId'?'units':field==='warehouseId'?'warehouses':'locations'} id={String(row[field])} warehouse={warehouse}/> :
               valueCell(row[field],field)}
         </td>)}</tr>)}</tbody></Table>
         {id && view==='batches' && grants.includes('INVENTORY_READ') && <Link to={'/workspace/inventory-balances?batchId='+id}>Related balances in selected warehouse</Link>}

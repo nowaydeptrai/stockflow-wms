@@ -1,0 +1,10 @@
+title = "StockFlow default rules plus one reviewed synthetic fixture"
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public deterministic idempotency UUID in accepted session serialization unit test; not a credential"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(?:^|/)frontend/src/features/auth/session\.test\.ts$''']
+regexes = ['''^4d4b852c-c6f4-4289-aae8-e076ed4f295b$''']

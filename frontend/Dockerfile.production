@@ -1,0 +1,28 @@
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
+RUN apk upgrade --no-cache
+COPY docker/patch-npm.cjs docker/npm-build-patches.json /opt/npm-patches/
+RUN node /opt/npm-patches/patch-npm.cjs
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,id=stockflow-npm-node24,target=/root/.npm,sharing=locked \
+    npm ci --no-audit --no-fund
+COPY index.html vite.config.ts vitest.config.ts playwright.config.ts tsconfig*.json ./
+COPY src ./src
+COPY public ./public
+RUN npm run build
+
+FROM nginx:1.30.9-alpine@sha256:d73f82764762e5dcbc78a3c33a6d5834d00552cc2f32455e9da7cc7763e2d1c5 AS runtime
+USER 0:0
+RUN apk upgrade --no-cache
+RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/* /docker-entrypoint.d /docker-entrypoint.sh
+COPY --chown=0:0 --chmod=0444 docker/nginx.production.conf /etc/nginx/nginx.conf
+COPY --from=build --chown=0:0 /build/dist/ /usr/share/nginx/html/
+RUN find /usr/share/nginx/html -type d -exec chmod 0555 {} + && \
+    find /usr/share/nginx/html -type f -exec chmod 0444 {} +
+USER 101:101
+EXPOSE 8080
+STOPSIGNAL SIGQUIT
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget -q -T 2 -O - http://127.0.0.1:8080/healthz | grep -qx ok
+ENTRYPOINT ["nginx"]
+CMD ["-g", "daemon off;"]

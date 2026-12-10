@@ -1,3 +1,4 @@
+import { DocumentDetail, DocumentList, WorkflowEvidence } from '../purchasing/DocumentView'
 import {ReferencePicker,OrderPicker} from '../catalog/Lookup'
 import {useState,type FormEvent} from 'react'
 import {Link,useSearchParams} from 'react-router'
@@ -8,7 +9,6 @@ import {ReadFeedback} from '../catalog/ReadFeedback'
 import {query} from '../catalog/contracts'
 import {DocumentEditor} from '../purchasing/DocumentEditor'
 import {facts,rows,text} from '../purchasing/contracts'
-import {FactView} from '../purchasing/FactView'
 import {Posting} from '../purchasing/Posting'
 import {int64} from '../../shared/api/numbers'
 import {Button,Card,Dialog,EmptyState,Input,Notification,PageHeader,Pagination,Select,Unauthorized} from '../../shared/ui/controls'
@@ -21,7 +21,7 @@ export function SalesPage({issue=false}:{issue?:boolean}){
  const scope=useWarehouseScope()
  const grants=state.status==='authenticated'?state.user.permissions:[]
  if(!grants.includes(issue?'GOODS_ISSUE_READ':'SALES_ORDER_READ'))return <Unauthorized/>
- if(!scope.selection||scope.selection==='all')return <EmptyState>Select an active authorized warehouse.</EmptyState>
+ if(!scope.selection||scope.selection==='all')return <><PageHeader title={issue?'Goods issues':'Sales orders'}/><EmptyState>Select an active authorized warehouse.</EmptyState></>
  return <SalesWorkspace key={String(issue)+scope.selection+JSON.stringify(state)} issue={issue} warehouse={scope.selection} grants={grants}/>
 }
 function SalesWorkspace({issue,warehouse,grants}:{issue:boolean;warehouse:string;grants:string[]}){
@@ -65,17 +65,17 @@ function SalesWorkspace({issue,warehouse,grants}:{issue:boolean;warehouse:string
  <PageHeader title={issue?'Goods issues':'Sales orders'}/>
  {error&&<Notification error>{error}</Notification>}
  {id?<Button onClick={()=>setParams({})}>Back to list</Button>:<Card><form className="catalog-filters" onSubmit={apply}>
-  <label>Exact code<Input name="code" maxLength={60}/></label><ReferencePicker name="customerId" label="Customer ID" resource="customers" optional/>
-  {issue&&<OrderPicker name="salesOrderId" label="Sales order ID" sales warehouse={warehouse} confirmedOnly={false} optional/>}
+  <label>Exact code<Input name="code" maxLength={60}/></label><ReferencePicker name="customerId" label="Customer" resource="customers" optional/>
+  {issue&&<OrderPicker name="salesOrderId" label="Sales order" sales warehouse={warehouse} confirmedOnly={false} optional/>}
   <label>Status<Select name="status"><option value="">All</option>{['DRAFT','PENDING_APPROVAL','CONFIRMED','COMPLETED','CANCELLED'].map(v=><option key={v}>{v}</option>)}</Select></label>
-  <label>Created from (ISO)<Input name="createdFrom"/></label><label>Created before (ISO)<Input name="createdBefore"/></label>
+  <details className="advanced-filters"><summary>Dates and sorting</summary><div className="catalog-filters"><label>Created from (ISO)<Input name="createdFrom"/></label><label>Created before (ISO)<Input name="createdBefore"/></label>
   <label>Sort<Select name="sort">{['createdAt,desc','createdAt,asc','code,asc','code,desc','status,asc','status,desc'].map(v=><option key={v}>{v}</option>)}</Select></label>
-  <Button type="submit">Apply filters</Button></form>
+  </div></details><Button type="submit">Apply filters</Button></form>
   {grants.includes(prefix+'_CREATE')&&<Button onClick={()=>setEdit(true)}>Create draft</Button>}
  </Card>}
  {!result.data?<ReadFeedback error={result.error} retry={result.refresh}/>:id&&header?
  text(header.warehouseId)!==warehouse?<EmptyState>Select the document’s authorized warehouse.</EmptyState>:<>
-  <Card><h2>{text(header.code)} · {status}</h2><FactView value={result.data}/></Card>
+  <Card><DocumentDetail detail={result.data} header={header} warehouse={warehouse}/></Card>
   <div className="catalog-actions">
    {status==='DRAFT'&&(!issue||header.trustedClaims===true)&&grants.includes(prefix+'_UPDATE')&&<Button onClick={()=>setEdit(true)}>Edit draft</Button>}
    {status==='DRAFT'&&(!issue||header.trustedClaims===true)&&grants.includes(prefix+'_UPDATE')&&resolver&&<Button disabled={busy||issue&&Array.isArray(result.data.packagingReviewRequired)&&result.data.packagingReviewRequired.length>0&&!review} onClick={()=>setAction('submit')}>Submit</Button>}
@@ -92,14 +92,14 @@ function SalesWorkspace({issue,warehouse,grants}:{issue:boolean;warehouse:string
    <Posting key={id} issue header={header} detail={result.data} changed={()=>revise(n=>n+1)}/>}
   {issue&&grants.includes('SALES_ORDER_READ')&&<Link to={'/workspace/sales-orders?id='+header.salesOrderId}>Source sales order</Link>}
  </>:<>
-  {rows(result.data.content).map(row=><Card key={text(row.id)}><Button onClick={()=>open(text(row.id))}>{text(row.code)}</Button> · {text(row.status)}</Card>)}
+  {rows(result.data.content).length>0&&<DocumentList data={rows(result.data.content)} open={open} warehouse={warehouse} label={issue?'Goods issues':'Sales orders'}/>}
   {!rows(result.data.content).length&&<EmptyState>No authorized documents.</EmptyState>}
   <Pagination page={page} hasNext={BigInt((page+1)*20)<BigInt(text(result.data.totalElements))} change={setPage}/>
  </>}
  {action&&header&&<Dialog title={action+' document'} close={()=>{if(!busy)setAction('')}}>
   <p>Confirm {action} for {text(header.code)} at version {text(header.version)}.</p>
   {action==='cancel'&&<label>Reason<Input value={reason} maxLength={500} onChange={event=>setReason(event.target.value)}/></label>}
-  <Button disabled={busy} onClick={()=>void transition()}>Confirm</Button>
+  <div className="catalog-actions"><Button className="secondary" disabled={busy} onClick={()=>setAction('')}>Keep document</Button><Button disabled={busy} onClick={()=>void transition()}>Confirm</Button></div>
  </Dialog>}
  {(edit||!id&&params.has('source'))&&(!issue?<DocumentEditor kind="sales-orders" detail={id?result.data:undefined}
    close={()=>setEdit(false)} saved={open}/>:<IssueEditor detail={id?result.data:undefined} sourceId={params.get('source')??undefined}
@@ -115,7 +115,7 @@ function SalesFulfillment({id,revision,grants}:{id:string;revision:number;grants
   ...(reservationTrace?{reservationTrace:'true',reservationLimit:20,afterReservationId:reservationCursor}:{}),
   ...(issueTrace?{issueTrace:'true',issueLimit:20,afterIssueLineId:issueCursor}:{})}),revision,value=>facts(salesFacts(value,grants)))
  return <Card><h2>Sales fulfillment</h2>{!result.data?<ReadFeedback error={result.error} retry={result.refresh}/>:<>
-  <FactView value={result.data}/>
+  <WorkflowEvidence value={result.data}/>
   {Object.entries(result.data).filter(([key,value])=>key.toLowerCase().includes('trace')&&value&&typeof value==='object'&&!Array.isArray(value))
    .map(([key,value])=>{const cursor=text(facts(value).nextAfterId);return cursor?<Button key={key} onClick={()=>key.toLowerCase().includes('reservation')?setReservationCursor(cursor):setIssueCursor(cursor)}>Next {key}</Button>:null})}
  </>}</Card>

@@ -1,4 +1,16 @@
-import { Component, useEffect, useRef, type ComponentProps, type ReactNode } from 'react'
+import { Children, cloneElement, isValidElement, Component, useEffect, useRef, type ComponentProps, type ReactNode, type ReactElement } from 'react'
+import { isExactNumeric } from './value-presentation'
+
+function tableCells(nodes: ReactNode): ReactNode {
+  return Children.map(nodes, node => {
+    if (!isValidElement(node) || typeof node.type !== 'string') return node
+    const element = node as ReactElement<ComponentProps<'td'>>
+    const props = element.props
+    if (node.type === 'td' && isExactNumeric(props.children)) return cloneElement(element, {className: [props.className, 'numeric-cell'].filter(Boolean).join(' ')})
+    if (['thead','tbody','tfoot','tr'].includes(node.type)) return cloneElement(element, {}, tableCells(props.children))
+    return node
+  })
+}
 
 export class FeatureBoundary extends Component<{children:ReactNode},{failed:boolean}> {
   state={failed:false}
@@ -14,11 +26,12 @@ export function SearchField({ label, ...props }: ComponentProps<'input'> & { lab
 }
 export function Card({ children }: { children: ReactNode }) { return <section className="surface">{children}</section> }
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+  useEffect(() => { document.title = title + ' | StockFlow WMS' }, [title])
   return <header className="page-heading"><h1>{title}</h1>{children}</header>
 }
 export function Status({ children }: { children: ReactNode }) { return <span className="status-label" data-status={typeof children === 'string' ? children.toUpperCase() : undefined}>{children}</span> }
 export function Table(props: ComponentProps<'table'>) {
-  return <div className="table-scroll" tabIndex={0} role="region" aria-label="Scrollable data table"><table {...props} /></div>
+  return <div className="table-scroll" tabIndex={0} role="region" aria-label={props['aria-label'] ? `${props['aria-label']} - scroll horizontally for more columns` : 'Data table - scroll horizontally for more columns'}><table {...props}>{tableCells(props.children)}</table></div>
 }
 export function Pagination({ page, hasNext, change }: { page: number; hasNext: boolean; change: (page: number) => void }) {
   return <nav aria-label="Pagination" className="pagination">

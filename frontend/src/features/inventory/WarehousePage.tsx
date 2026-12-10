@@ -1,4 +1,5 @@
-﻿import { useState, type FormEvent } from 'react'
+import { EntityReference } from '../catalog/EntityReference'
+import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useAuth } from '../auth/auth-context'
 import { useWarehouseScope } from '../../app/warehouse-scope'
@@ -7,7 +8,7 @@ import { decodeRow, display, pageData, query, type Path, type Row } from '../cat
 import { catalogMessage, useCatalogRead } from '../catalog/read'
 import { ReadFeedback } from '../catalog/ReadFeedback'
 import { int64 } from '../../shared/api/numbers'
-import { Button, Card, ConfirmationDialog, EmptyState, Input, Notification, PageHeader, Pagination, Select, Table } from '../../shared/ui/controls'
+import { Button, Card, ConfirmationDialog, EmptyState, Input, Notification, PageHeader, Pagination, Select, Status, Table } from '../../shared/ui/controls'
 
 export function WarehousePage({ locations=false }: { locations?: boolean }) {
   const { state } = useAuth()
@@ -15,7 +16,7 @@ export function WarehousePage({ locations=false }: { locations?: boolean }) {
   const [params]=useSearchParams()
   const grants=state.status==='authenticated'?state.user.permissions:[]
   const warehouse=params.get('warehouse')??scope.selection
-  if(locations && (!warehouse || warehouse==='all')) return <EmptyState>Select an authorized warehouse or open Locations from warehouse detail.</EmptyState>
+  if(locations && (!warehouse || warehouse==='all')) return <><PageHeader title="Locations"/><EmptyState>Select an authorized warehouse or open Locations from warehouse detail.</EmptyState></>
   return <WarehouseRecords key={String(locations)+warehouse+JSON.stringify(state)} resource={locations?'locations':'warehouses'}
     base={locations?`/warehouses/${warehouse}/locations`:'/warehouses'} warehouse={warehouse} grants={grants}/>
 }
@@ -59,19 +60,19 @@ function WarehouseRecords({resource,base,warehouse,grants}:{resource:'warehouses
   }
   return <>
     <PageHeader title={resource==='warehouses'?'Warehouses':'Warehouse locations'}/>
-    {resource==='locations'&&<p>Warehouse #{warehouse} · flat location directory</p>}
+    {resource==='locations'&&<p><EntityReference resource="warehouses" id={warehouse}/> · flat location directory</p>}
     {error&&<Notification error>{error}</Notification>}
     {id?<Button className="secondary" onClick={()=>{const next=new URLSearchParams(params);next.delete('id');setParams(next)}}>Back to list</Button>:
       <form className="catalog-filters" onSubmit={apply}>
         <label>Search<Input type="search" name="search" maxLength={80}/></label>
         <label>Status<Select name="status"><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option><option value="ALL">All</option></Select></label>
-        <label>Sort<Select name="sort">{['id,asc','id,desc','code,asc','name,asc','name,desc'].map(v=><option key={v}>{v}</option>)}</Select></label>
+        <label>Sort<Select name="sort">{['id,asc','id,desc','code,asc','name,asc','name,desc'].map(v=><option key={v} value={v}>{({'id,asc':'Oldest first','id,desc':'Newest first','code,asc':'Code A to Z','name,asc':'Name A to Z','name,desc':'Name Z to A'} as Record<string,string>)[v]}</option>)}</Select></label>
         <Button type="submit">Apply filters</Button>
         {writable&&(resource==='locations'||global)&&<Button onClick={()=>setForm('new')}>Create record</Button>}
       </form>}
     {!result.data?<ReadFeedback error={result.error} retry={result.refresh}/>:
       id&&row?<Card><h2><code>{row.code}</code> · {row.name}</h2>
-        <dl>{Object.entries(row).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{display(value)}</dd></div>)}</dl>
+        <dl className="catalog-detail">{Object.entries(row).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{display(value)}</dd></div>)}</dl>
         <div className="catalog-actions">
           {writable&&<Button onClick={()=>setForm(row)}>Edit record</Button>}
           {writable&&(resource==='locations'||global)&&<Button disabled={busy||Boolean(error)} onClick={()=>setConfirm(true)}>Change status</Button>}
@@ -80,7 +81,7 @@ function WarehouseRecords({resource,base,warehouse,grants}:{resource:'warehouses
           {resource==='warehouses'&&row.status==='ACTIVE'&&grants.includes('INVENTORY_READ')&&<Button onClick={()=>scope.choose(String(row.id),false)}>Use as inventory scope</Button>}
         </div>
       </Card>:result.data.rows.length?<><Table aria-label={resource}><thead><tr><th>Code</th><th>Name</th><th>Status</th></tr></thead>
-        <tbody>{result.data.rows.map(item=><tr key={String(item.id)}><td><Button className="secondary" onClick={()=>{const next=new URLSearchParams(params);next.set('id',String(item.id));setParams(next)}}>{item.code}</Button></td><td>{item.name}</td><td>{item.status}</td></tr>)}</tbody></Table>
+        <tbody>{result.data.rows.map(item=><tr key={String(item.id)}><td><Button className="secondary" onClick={()=>{const next=new URLSearchParams(params);next.set('id',String(item.id));setParams(next)}}>{item.code}</Button></td><td>{item.name}</td><td><Status>{item.status}</Status></td></tr>)}</tbody></Table>
         <Pagination page={page} hasNext={BigInt((page+1)*20)<result.data.total} change={setPage}/></>:<EmptyState>No authorized records match this view.</EmptyState>}
     {form&&<CatalogForm resource={resource} row={form==='new'?null:form} path={form==='new'?base:`${base}/${form.id}`}
       close={()=>setForm(null)} saved={changed} reload={changed}/>}

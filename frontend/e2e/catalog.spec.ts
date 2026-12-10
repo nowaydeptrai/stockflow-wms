@@ -33,7 +33,7 @@ test('catalog detail hides financial fields and keeps stale edits visible', asyn
 })
 
 async function create(page: Page, fields: Record<string, string>, select: Record<string, string> = {}) {
-  await page.getByRole('button', { name: 'Create record' }).click()
+  await page.getByRole('button', { name: /^Create (category|unit|conversion|product|supplier|customer)$/ }).click()
   const dialog = page.getByRole('dialog')
   for (const [key, value] of Object.entries(fields)) await dialog.getByLabel(key, { exact: true }).fill(value)
   for (const [key, label] of Object.entries(select)) await dialog.getByLabel(key, { exact: true }).selectOption({ label })
@@ -71,6 +71,7 @@ test('isolated catalog mutation workflow', async ({ page }) => {
     await create(page, { Code: 'G', Name: 'Gram' })
     await page.getByRole('link', { name: 'Unit conversions', exact: true }).click()
     await create(page, { Factor: '1000.000000000000' }, { 'From unit': 'KG · Kilogram', 'To unit': 'G · Gram' })
+    await page.getByText('Preview an exact quantity conversion', { exact: true }).click()
     const preview = page.getByRole('heading', { name: 'Quantity preview' }).locator('..')
     await preview.getByLabel('From unit', { exact: true }).selectOption({ label: 'G · Gram' })
     await preview.getByLabel('To unit', { exact: true }).selectOption({ label: 'KG · Kilogram' })

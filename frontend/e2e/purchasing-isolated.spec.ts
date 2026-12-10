@@ -47,7 +47,7 @@ test('isolated purchasing partial receipts and exact posting replay',async({page
    await expect(sourceSelect.locator('option')).toHaveCount(2)
    const sourceLine=await sourceSelect.locator('option').nth(1).getAttribute('value')
    await sourceSelect.selectOption(sourceLine!)
-   await dialog.getByLabel('Owned location ID',{exact:true}).selectOption('9001')
+   await dialog.getByLabel('Receipt location',{exact:true}).selectOption('9001')
    await dialog.getByLabel('Entered unit ID',{exact:true}).selectOption('9001')
    await dialog.getByLabel('Quantity',{exact:true}).fill(quantity)
    await dialog.getByRole('button',{name:'Save draft',exact:true}).click()

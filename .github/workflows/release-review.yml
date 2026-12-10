@@ -1,0 +1,37 @@
+name: Release validation and local delivery review
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-delivery-review
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
+    uses: ./.github/workflows/ci.yml
+
+  review:
+    needs: validate
+    if: github.ref == 'refs/heads/main' && vars.LOCAL_DELIVERY_GATE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    environment: local-delivery-review
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify protected environment and record reviewed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: python3 ci/release-gate.py
+      # Deliberately no registry login, image push, SSH, cloud or deployment step.

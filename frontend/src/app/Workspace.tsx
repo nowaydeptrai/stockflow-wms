@@ -14,10 +14,11 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router'
 import {useAuth} from '../features/auth/auth-context'
 import type { CurrentUser } from '../features/auth/contracts'
-import { Button, Disclosure, EmptyState, ErrorState, FeatureBoundary,Loading, PageHeader, Select, Status, Unauthorized } from '../shared/ui/controls'
+import { Button, Card, Disclosure, EmptyState, ErrorState, FeatureBoundary,Loading, PageHeader, Select, Status, Unauthorized } from '../shared/ui/controls'
 import { canOpen, modules } from './navigation'
 import { WarehouseProvider } from './WarehouseProvider'
 import { allWarehouses, useWarehouseScope } from './warehouse-scope'
+import { ModuleIcon } from '../shared/ui/ModuleIcon'
 
 const ready: {DashboardPage?: typeof import('../features/reporting/DashboardPage')['DashboardPage'];AdministrationPage?: typeof import('../features/administration/AdministrationPage')['AdministrationPage'];ReportsPage?: typeof import('../features/reporting/ReportsPage')['ReportsPage'];StocktakingPage?: typeof import('../features/stocktaking/StocktakingPage')['StocktakingPage'];AuditPage?: typeof import('../features/stocktaking/AuditPage')['AuditPage'];OperationsPage?: typeof import('../features/operations/OperationsPage')['OperationsPage'];SalesPage?: typeof import('../features/sales/SalesPage')['SalesPage'];PurchasingPage?: typeof import('../features/purchasing/PurchasingPage')['PurchasingPage'];InventoryPage?: typeof import('../features/inventory/InventoryPage')['InventoryPage'];WarehousePage?: typeof import('../features/inventory/WarehousePage')['WarehousePage'];CatalogPage?: typeof import('../features/catalog/CatalogPage')['CatalogPage'];} = {}
 // Code is public static content. This warms no identity, reports or other business data.
@@ -61,7 +62,20 @@ export function Workspace() {
   const mobileToggle = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
   const main=useRef<HTMLElement>(null)
+  const body=useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const media = window.matchMedia('(max-width:768px)')
+    const element = body.current
+    const sync = () => { if (element) element.inert = open && media.matches }
+    sync(); media.addEventListener('change', sync)
+    return () => { media.removeEventListener('change', sync); if (element) element.inert = false }
+  }, [open])
   const previousPath=useRef(location.pathname)
+  function closeNavigation(restoreFocus = false) {
+    if (body.current) body.current.inert = false
+    setOpen(false)
+    if (restoreFocus) mobileToggle.current?.focus()
+  }
   useEffect(()=>{if(previousPath.current!==location.pathname)main.current?.focus({preventScroll:true});previousPath.current=location.pathname},[location.pathname])
   if (state.status !== 'authenticated') return null
   const user = state.user
@@ -75,33 +89,40 @@ export function Workspace() {
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside ref={sidebar} className="workspace-sidebar" id="workspace-navigation" onKeyDown={event => {
         if (event.key === 'Escape' && open) {
-          setOpen(false)
-          mobileToggle.current?.focus()
+          closeNavigation(true)
+        }
+        if (event.key === 'Tab' && open && window.matchMedia('(max-width:768px)').matches) {
+          const items = sidebar.current?.querySelectorAll<HTMLElement>('a,button')
+          const first = items?.[0], last = items?.[items.length - 1]
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
         }
       }}>
-        <Link className="workspace-brand" to="/workspace" onClick={() => setOpen(false)}>
+        <Button className="mobile-nav-close secondary" aria-label="Close navigation" onClick={() => closeNavigation(true)}><ModuleIcon name="close" />Close navigation</Button>
+        <Link className="workspace-brand" to="/workspace" onClick={() => closeNavigation(location.pathname === '/workspace')}>
           <img src="/stockflow-mark.svg" alt="" width="32" height="32" /><span>StockFlow WMS</span>
         </Link>
         <nav aria-label="Modules">
           {groups.map(group => <section key={group} aria-label={group}>
             <h2>{group}</h2>
             {available.filter(entry => entry.group === group).map(entry =>
-              <NavLink onPointerEnter={()=>preloadModule(entry.id)} onFocus={()=>preloadModule(entry.id)} key={entry.id} to={'/workspace/' + entry.id} onClick={() => setOpen(false)} title={entry.label}>
-                <span className="nav-mark" aria-hidden="true">{entry.label.slice(0, 2).toUpperCase()}</span>
+              <NavLink onPointerEnter={()=>preloadModule(entry.id)} onFocus={()=>preloadModule(entry.id)} key={entry.id} to={'/workspace/' + entry.id} onClick={() => closeNavigation(location.pathname === '/workspace/' + entry.id)} title={entry.label}>
+                <span className="nav-mark" aria-hidden="true"><ModuleIcon name={entry.id}/></span>
                 <span>{entry.label}</span>
               </NavLink>)}
           </section>)}
         </nav>
       </aside>
-      <div className="workspace-body">
+      {open && <button className="nav-backdrop" aria-label="Close navigation backdrop" tabIndex={-1} onClick={() => closeNavigation(true)} />}
+      <div ref={body} className="workspace-body">
         <header className="workspace-top">
           <Button className="sidebar-toggle secondary" aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-controls="workspace-navigation" aria-expanded={!compact} onClick={() => setCompact(!compact)}>☰</Button>
+            aria-controls="workspace-navigation" aria-expanded={!compact} onClick={() => setCompact(!compact)}><ModuleIcon name="menu" /></Button>
           <Button ref={mobileToggle} className="mobile-toggle secondary" aria-label="Toggle navigation" aria-controls="workspace-navigation"
             aria-expanded={open} onClick={() => {
               setOpen(!open)
-              if (!open) requestAnimationFrame(() => sidebar.current?.querySelector('a')?.focus())
-            }}>☰</Button>
+              if (!open) requestAnimationFrame(() => sidebar.current?.querySelector('button')?.focus())
+            }}><ModuleIcon name="menu" /></Button>
           <ScopeSelect allowAll={active?.scope === 'all'} />
           <Disclosure label={user.username}>
             <Link to="/account">Account security</Link>
@@ -132,7 +153,7 @@ export function WorkspaceHome() {
     {dashboard && canView(dashboard, state.user) ?
       <>Choose a module to begin, or open the <Link to="/workspace/dashboard">Dashboard</Link>.</> :
       'Choose an available module from the navigation.'}
-  </EmptyState></>
+  </EmptyState><Card><details><summary>Available modules</summary><nav aria-label="Workspace module index"><ul>{modules.filter(entry=>canView(entry,state.user)).map(entry=><li key={entry.id}><Link to={'/workspace/'+entry.id}>{entry.label}</Link></li>)}</ul></nav></details></Card></>
 }
 
 export function ModulePage() {

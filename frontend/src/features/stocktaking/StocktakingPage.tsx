@@ -1,3 +1,4 @@
+import { DocumentCell, WorkflowEvidence } from '../purchasing/DocumentView'
 import {guardedReview,pendingReview} from '../../shared/recovery/review'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {Link,useBlocker,useSearchParams} from 'react-router'
@@ -10,20 +11,20 @@ import {ReadFeedback} from '../catalog/ReadFeedback'
 import {facts,rows,text,type Facts} from '../purchasing/contracts'
 import {FactView} from '../purchasing/FactView'
 import {int64} from '../../shared/api/numbers'
-import {Button,Card,Dialog,EmptyState,Input,Notification,PageHeader,Select,Unauthorized} from '../../shared/ui/controls'
+import {Button,Card,Dialog,EmptyState,Input,Notification,PageHeader,Select,Status,Table,Unauthorized} from '../../shared/ui/controls'
 import {coordinate,countFacts,independent,observation} from './contracts'
 function CoordinateFields({prefix=''}:{prefix?:string}){
  const scope=useWarehouseScope();const [product,setProduct]=useState('')
  return <fieldset className="catalog-fields"><legend>Exact stock coordinate</legend>
- <LocationPicker name={prefix+'locationId'} label="Location ID" warehouse={scope.selection}/>
+ <LocationPicker name={prefix+'locationId'} label="Location" warehouse={scope.selection}/>
  <ReferencePicker name={prefix+'productId'} label="Product" resource="products" onPick={setProduct}/>
- <BatchPicker name={prefix+'batchId'} label="Batch ID (optional)" warehouse={scope.selection} product={product} optional/>
+ <BatchPicker name={prefix+'batchId'} label="Batch (optional)" warehouse={scope.selection} product={product} optional/>
  </fieldset>
 }
 export function StocktakingPage(){
  const {state}=useAuth();const scope=useWarehouseScope();const [params]=useSearchParams()
  if(state.status!=='authenticated'||!state.user.permissions.includes('STOCKTAKING_READ'))return <Unauthorized/>
- if(!scope.selection||scope.selection==='all')return <EmptyState>Select an active authorized warehouse.</EmptyState>
+ if(!scope.selection||scope.selection==='all')return <><PageHeader title="Stocktaking"/><EmptyState>Select an active authorized warehouse.</EmptyState></>
  return <CountWorkspace key={JSON.stringify(state.user)+scope.selection+(params.get('id')??'')} warehouse={scope.selection} grants={state.user.permissions} userId={state.user.id} roles={state.user.roles}/>
 }
 type Intent={path:string;key:string;body:Record<string,unknown>}
@@ -85,14 +86,14 @@ function CountWorkspace({warehouse,grants,userId,roles}:{warehouse:string;grants
  {unresolved&&<Card><p role="status">Correction outcome is unconfirmed. Keep this tab open; recovery retains the exact route, UUID, version and cost.</p><Button disabled={busy} onClick={()=>choose('recover')}>Recover exact correction</Button></Card>}
  {receipt&&<Card><h2>Linked adjustment draft</h2><FactView value={receipt}/><Link to={'/workspace/stock-adjustments?id='+text(receipt.adjustmentId)+'&countLinked=true'}>Open linked adjustment</Link></Card>}
  {id&&(!detail.data?<ReadFeedback error={detail.error} retry={refresh}/>:!valid?<EmptyState>This session belongs to another warehouse. Select its authorized warehouse.</EmptyState>:<>
- <Card><h2>Count sheet {id} · {text(header.status)}</h2><FactView value={header}/>
+ <Card><header className="document-heading"><h2>Count sheet {id}</h2><Status>{text(header.status)}</Status></header><DocumentCell field="warehouseId" value={header.warehouseId}/><details className="document-evidence"><summary>Session metadata and lifecycle evidence</summary><FactView value={header}/></details>
  <p>Physical custody must be controlled. Open immediately before counting; observe within five minutes with the same account. Omission is never zero.</p>
  {review&&<label><input type="checkbox" checked={expected} onChange={e=>{setExpected(e.target.checked);setAfter('');setAttemptCursor('');setCorrectionCursor('')}}/> Show expected quantities and variances</label>}
  <Button disabled={busy} onClick={refresh}>Reload stocktake</Button>
  {open&&review&&<><Button disabled={busy||unresolved||blocked} onClick={()=>choose('extend')}>Extend count scope</Button><Button disabled={busy||unresolved||blocked} onClick={()=>choose('complete')}>Complete stocktake</Button><Button disabled={busy||unresolved||blocked} onClick={()=>choose('cancel')}>Cancel stocktake</Button></>}
- <div className="table-scroll"><table><caption>Physical counting sheet · quantities in snapshotted base units</caption><thead><tr>{['Coordinate','Location / product / batch','Base unit','State','Observed',...(expected?['Expected','Reviewed variance']:[]),'Actions'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>
- {lines.map(row=><tr key={text(row.id)}><td>{text(row.id)}</td><td>{text(row.locationId)} / {text(row.productId)} / {text(row.batchId)||'No batch'}</td><td>{text(row.baseUnitId)}</td><td><strong>{text(row.status)}</strong>{row.previousCoordinateId?' · Recount of '+text(row.previousCoordinateId):''}</td><td>{row.observedQuantity===null||row.observedQuantity===undefined?'Uncounted':/^0(?:\.0+)?$/.test(text(row.observedQuantity))?'Explicit zero (0)':text(row.observedQuantity)}</td>
- {expected&&<><td>{text(row.expectedQuantity)||'Not opened'}</td><td>{text(row.reviewedVariance)||'Not reviewed'}</td></>}
+ <Table aria-label="Physical count sheet"><caption>Physical counting sheet · quantities in snapshotted base units</caption><thead><tr>{['Coordinate','Location / product / batch','Base unit','State','Observed',...(expected?['Expected','Reviewed variance']:[]),'Actions'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>
+ {lines.map(row=><tr key={text(row.id)}><td>{text(row.id)}</td><td><div className="document-coordinate"><DocumentCell field="locationId" value={row.locationId} warehouse={warehouse}/><DocumentCell field="productId" value={row.productId}/><span>Batch: {text(row.batchId)||'No batch'}</span></div></td><td><DocumentCell field="baseUnitId" value={row.baseUnitId}/></td><td><Status>{text(row.status)}</Status>{row.previousCoordinateId?' · Recount of '+text(row.previousCoordinateId):''}</td><td>{row.observedQuantity===null||row.observedQuantity===undefined?'Uncounted':/^0(?:\.0+)?$/.test(text(row.observedQuantity))?<>Explicit zero (<DocumentCell field="observedQuantity" value={row.observedQuantity}/>)</>:<DocumentCell field="observedQuantity" value={row.observedQuantity}/>}</td>
+ {expected&&<><td><DocumentCell field="expectedQuantity" value={row.expectedQuantity}/></td><td><DocumentCell field="reviewedVariance" value={row.reviewedVariance}/></td></>}
  <td>{open&&!unresolved&&!blocked&&<>
  {entry&&row.status==='UNCOUNTED'&&<Button disabled={busy} onClick={()=>choose('open',row)}>Open window</Button>}
  {entry&&row.status==='OPEN'&&<Button disabled={busy} onClick={()=>choose('observe',row)}>Observe</Button>}
@@ -105,9 +106,9 @@ function CountWorkspace({warehouse,grants,userId,roles}:{warehouse:string;grants
  </>}
  </>}
  </>}</td></tr>)}
- </tbody></table></div><Button disabled={!after} onClick={()=>setAfter('')}>First coordinates</Button>{lines.length===20&&<Button onClick={()=>setAfter(text(lines.at(-1)?.id))}>Next coordinates</Button>}
+ </tbody></Table><Button disabled={!after} onClick={()=>setAfter('')}>First coordinates</Button>{lines.length===20&&<Button onClick={()=>setAfter(text(lines.at(-1)?.id))}>Next coordinates</Button>}
  </Card>
- <Card><h2>Investigation and history</h2>{!investigation.data?<ReadFeedback error={investigation.error} retry={refresh}/>:<><FactView value={investigation.data}/>
+ <Card><h2>Investigation and history</h2>{!investigation.data?<ReadFeedback error={investigation.error} retry={refresh}/>:<><WorkflowEvidence value={investigation.data} warehouse={warehouse}/>
  {rows(facts(investigation.data.corrections??{}).events??[]).filter(row=>row.adjustmentId).map(row=><p key={text(row.operationId)}><Link to={'/workspace/stock-adjustments?id='+text(row.adjustmentId)+'&countLinked=true'}>Adjustment {text(row.adjustmentId)} · {text(row.adjustmentStatus)}</Link>
  {grants.includes('INVENTORY_READ')&&row.movementsPath&&<> · <Link to={'/workspace/inventory-movements?sourceType=STOCK_ADJUSTMENT&sourceId='+text(row.adjustmentId)}>Correction movements</Link></>}</p>)}
  {grants.includes('INVENTORY_READ')&&<><p>Review the coordinate ledger against the recorded opening and observation timestamps. Apply the supported time filters to investigate intervening movements.</p>

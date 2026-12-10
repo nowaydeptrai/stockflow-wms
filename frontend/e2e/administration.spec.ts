@@ -27,6 +27,6 @@ test('administration requires confirmation, hides credentials and clears revoked
  await page.goto('/workspace/roles?id=1');await expect(page.getByText(/ADMIN permissions and roles held/)).toBeVisible();await expect(page.getByRole('button',{name:'Save role permissions'})).toHaveCount(0)
  permissions=[];await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(page.getByRole('heading',{name:'Access denied'})).toBeVisible();await expect(page.getByText('Read users',{exact:true})).toHaveCount(0)
  await page.goto('/workspace/users');await expect(page.getByRole('heading',{name:'Access denied'})).toBeVisible()
- permissions=['PERMISSION_READ'];await page.goto('/workspace/roles');await expect(page.getByRole('heading',{name:'Permission registry',exact:true})).toBeVisible();await expect(page.getByRole('link',{name:/Inspect role/})).toHaveCount(0)
+ permissions=['PERMISSION_READ'];await page.goto('/workspace/roles');await page.getByText('Permission registry',{exact:true}).first().click();await expect(page.getByRole('heading',{name:'Permission registry',exact:true})).toBeVisible();await expect(page.getByRole('link',{name:/Inspect role/})).toHaveCount(0)
  expect(await page.evaluate(()=>Object.values(localStorage).some(v=>v.includes('Ephemeral-test-credential')))).toBe(false)
 })
