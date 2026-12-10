@@ -37,12 +37,12 @@ function download(entry) {
 async function extract(entry, destination, temporary, name) {
   const archive = path.join(temporary, name + '.tgz');
   fs.writeFileSync(archive, await download(entry));
-  const members = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split(/\r?\n/);
+  const members = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8', stdio: 'pipe' }).trim().split(/\r?\n/);
   if (members.some(member => !member.startsWith('package/') || member.split('/').includes('..') || member.includes('\\'))) {
     throw Error('Unsafe tool archive path');
   }
   fs.mkdirSync(destination, { recursive: true });
-  execFileSync('tar', ['-xzf', archive, '--strip-components=1', '-C', destination]);
+  execFileSync('tar', ['-xzf', archive, '--strip-components=1', '-C', destination], { stdio: 'pipe' });
   const manifest = JSON.parse(fs.readFileSync(path.join(destination, 'package.json')));
   if (manifest.name !== entry.name || manifest.version !== lock.version) throw Error('Tool identity mismatch');
 }
@@ -65,9 +65,11 @@ async function main() {
     const inventory = path.join(destination, 'upstream', 'Cargo.lock');
     fs.mkdirSync(path.dirname(inventory), { recursive: true });
     fs.writeFileSync(inventory, await download(lock.sourceInventory));
-    execFileSync(process.execPath, [path.join(destination, 'install.js')], { env: { ...process.env, npm_lifecycle_event: 'preinstall' } });
+    execFileSync(process.execPath, [path.join(destination, 'install.js')], {
+      env: { ...process.env, npm_lifecycle_event: 'preinstall' }, stdio: 'pipe',
+    });
     const executable = path.join(destination, process.platform === 'win32' ? 'pnpm.exe' : 'pnpm');
-    const version = execFileSync(executable, ['--version'], { encoding: 'utf8' }).trim();
+    const version = execFileSync(executable, ['--version'], { encoding: 'utf8', stdio: 'pipe' }).trim();
     if (version !== lock.version) throw Error('Tool executable version mismatch');
     console.log('Verified pnpm ' + version + ' installed');
   } finally {

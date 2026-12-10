@@ -1,3 +1,13 @@
+Hosted publication follow-up
+The initial published commit 47cc3c0 reached hosted run 48594490445, which failed
+only the bootstrap traversal test's strict stderr assertion: GNU tar emitted a
+warning before the fixed generic diagnostic. Archive rejection remained intact.
+The follow-up explicitly captures subprocess stdout/stderr, preserving the strict
+assertion and fail-closed behavior. The exact malicious-archive fixture now passes
+on GNU tar/Linux and Windows. No test expectation, vulnerability policy or scanner
+coverage was relaxed. The original failed run and logs are retained privately.
+https://github.com/nowaydeptrai/stockflow-wms/actions/runs/48594490445
+
 Publication review note
 The assessment below records the pre-publication candidate and its preserved local
 evidence. Final pre-push review found and corrected the Chromium setup step's
