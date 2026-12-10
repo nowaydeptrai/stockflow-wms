@@ -95,8 +95,8 @@ def execute(root, out, bundle, run, tool, write, only_database=False):
                 fail('invalid_npm_report')
             npm_counts.update(received)
         else:
-            result, duration = command(['npm.cmd' if __import__('os').name == 'nt' else 'npm',
-                                        'audit', '--json', '--audit-level=high'], root/'frontend', 'npm', 1800)
+            result, duration = command([tool('pnpm'), 'audit', '--json', '--audit-level', 'high'],
+                                       root/'frontend', 'npm', 1800)
             try:
                 npm = json.loads(result.stdout)
             except (ValueError, UnicodeError):
@@ -116,8 +116,17 @@ def execute(root, out, bundle, run, tool, write, only_database=False):
             npm_counts.update(received)
             if result.returncode not in (0, 1) or result.returncode == 1 and not (npm_counts['high'] or npm_counts['critical']):
                 fail('npm_audit_failure')
-            advisories = [{'package': token(name), 'severity': token(v['severity']), 'range': token(v.get('range'), True)}
-                          for name, v in npm.get('vulnerabilities', {}).items()]
+            # pnpm 12 uses the advisory response shape; accept the existing npm
+            # fixtures too. Preserve legacy artifact/reason names for consumers.
+            if 'advisories' in npm:
+                advisories = [{'package': token(v['module_name']), 'severity': token(v['severity']),
+                               'range': token(v.get('vulnerable_versions'), True)}
+                              for v in npm['advisories'].values()]
+            elif isinstance(npm.get('vulnerabilities'), dict):
+                advisories = [{'package': token(name), 'severity': token(v['severity']), 'range': token(v.get('range'), True)}
+                              for name, v in npm['vulnerabilities'].items()]
+            else:
+                fail('invalid_npm_report')
             if any(v['severity'] not in NPM_SEVERITIES for v in advisories):
                 fail('invalid_npm_report')
             if any(v['severity'] in ('high', 'critical') for v in advisories) and not (npm_counts['high'] or npm_counts['critical']):
@@ -167,6 +176,9 @@ def execute(root, out, bundle, run, tool, write, only_database=False):
                                            'fixed': token(finding.get('FixedVersion'), True), 'severity': severity})
             if name == 'backend' and not any(v.get('Type') in ('jar', 'pom') for v in scan['Results']):
                 fail('java_analysis_missing')
+            if name == 'build_frontend' and not {'node-pkg', 'cargo'}.issubset(
+                    {v.get('Type') for v in scan['Results']}):
+                fail('frontend_toolchain_analysis_missing')
             rows.extend(component_rows)
             scans.append({'component': name, 'scope': 'build-only' if name.startswith('build_') else 'runtime',
                           'status': 'complete', 'seconds': seconds, 'counts': counts(component_rows)})

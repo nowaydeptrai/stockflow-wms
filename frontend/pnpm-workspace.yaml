@@ -1,0 +1,2 @@
+# The checksum-pinned bootstrap owns pnpm installation; reject version drift.
+pmOnFail: error

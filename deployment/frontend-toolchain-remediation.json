@@ -1,0 +1,334 @@
+{
+  "baseline_commit": "f19eae427d8e896db41fd9c3958b8b1299ae5729",
+  "hosted_baseline": "https://github.com/nowaydeptrai/stockflow-wms/actions/runs/48580003696",
+  "candidate_published": false,
+  "cost_vnd": 0,
+  "toolchain": {
+    "base": "alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+    "node_apk": "24.22.3-r0",
+    "pnpm": "12.28.0",
+    "pnpm_bundled_tar": "8.1.3",
+    "application_packages_preserved": 227
+  },
+  "candidates": {
+    "baseline": {
+      "exit_code": 0,
+      "seconds": 43.339,
+      "scan_exit": 0,
+      "counts": {
+        "CRITICAL": 0,
+        "HIGH": 21,
+        "MEDIUM": 5,
+        "LOW": 0,
+        "UNKNOWN": 0
+      }
+    },
+    "supported_npm_upgrade": {
+      "exit_code": 0,
+      "seconds": 43.359,
+      "scan_exit": 0,
+      "counts": {
+        "CRITICAL": 0,
+        "HIGH": 22,
+        "MEDIUM": 6,
+        "LOW": 0,
+        "UNKNOWN": 0
+      }
+    },
+    "alternative_managers": {
+      "pnpm11": {
+        "exit_code": 0,
+        "seconds": 21.137,
+        "scan_exit": 0,
+        "counts": {
+          "CRITICAL": 0,
+          "HIGH": 22,
+          "MEDIUM": 1,
+          "LOW": 0,
+          "UNKNOWN": 0
+        }
+      },
+      "yarn4": {
+        "exit_code": 0,
+        "seconds": 7.775,
+        "scan_exit": 0,
+        "counts": {
+          "CRITICAL": 0,
+          "HIGH": 0,
+          "MEDIUM": 0,
+          "LOW": 0,
+          "UNKNOWN": 0
+        }
+      }
+    }
+  },
+  "production_components": [
+    {
+      "component": "backend",
+      "scope": "runtime",
+      "counts": {
+        "UNKNOWN": 0,
+        "LOW": 0,
+        "MEDIUM": 0,
+        "HIGH": 0,
+        "CRITICAL": 0
+      }
+    },
+    {
+      "component": "frontend",
+      "scope": "runtime",
+      "counts": {
+        "UNKNOWN": 0,
+        "LOW": 0,
+        "MEDIUM": 0,
+        "HIGH": 0,
+        "CRITICAL": 0
+      }
+    },
+    {
+      "component": "migrator",
+      "scope": "runtime",
+      "counts": {
+        "UNKNOWN": 0,
+        "LOW": 0,
+        "MEDIUM": 0,
+        "HIGH": 0,
+        "CRITICAL": 0
+      }
+    },
+    {
+      "component": "postgres",
+      "scope": "runtime",
+      "counts": {
+        "UNKNOWN": 0,
+        "LOW": 0,
+        "MEDIUM": 0,
+        "HIGH": 0,
+        "CRITICAL": 0
+      }
+    },
+    {
+      "component": "build_backend",
+      "scope": "build-only",
+      "counts": {
+        "UNKNOWN": 0,
+        "LOW": 0,
+        "MEDIUM": 0,
+        "HIGH": 0,
+        "CRITICAL": 0
+      }
+    },
+    {
+      "component": "build_frontend",
+      "scope": "build-only",
+      "counts": {
+        "UNKNOWN": 0,
+        "LOW": 1,
+        "MEDIUM": 1,
+        "HIGH": 0,
+        "CRITICAL": 0
+      }
+    },
+    {
+      "component": "build_migrator",
+      "scope": "build-only",
+      "counts": {
+        "UNKNOWN": 0,
+        "LOW": 0,
+        "MEDIUM": 0,
+        "HIGH": 0,
+        "CRITICAL": 0
+      }
+    }
+  ],
+  "candidate_counts": {
+    "UNKNOWN": 0,
+    "LOW": 1,
+    "MEDIUM": 1,
+    "HIGH": 0,
+    "CRITICAL": 0
+  },
+  "remaining": [
+    {
+      "id": "CVE-2025-47736",
+      "package": "libsql-sqlite3-parser",
+      "installed": "0.13.0",
+      "fixed_scanner_metadata": null,
+      "severity": "LOW",
+      "scope": "build-only",
+      "basis": "conservative upstream pnpm Rust workspace lock, not proven linked-binary reachability"
+    },
+    {
+      "id": "CVE-2023-49092",
+      "package": "rsa",
+      "installed": "0.9.10",
+      "fixed_scanner_metadata": "0.10.0",
+      "severity": "MEDIUM",
+      "scope": "build-only",
+      "basis": "conservative upstream pnpm Rust workspace lock, not proven linked-binary reachability"
+    }
+  ],
+  "reproducibility": {
+    "clean_rebuild": {
+      "exit_code": 0,
+      "seconds": 99.919,
+      "dist_files": 30,
+      "dist_byte_identical": true
+    },
+    "baseline_output": {
+      "baseline_files": 30,
+      "candidate_files": 30,
+      "byte_identical": true
+    }
+  },
+  "frontend_regression": {
+    "exit_code": 0,
+    "seconds": 30.545
+  },
+  "native_platform_bootstrap": {
+    "linux_glibc": {
+      "exit_code": 0,
+      "seconds": 26.665
+    },
+    "linux_musl": "actual production builder bootstrap/build successful",
+    "windows": "verified bootstrap and frozen install successful"
+  },
+  "context_canaries": {
+    "allowlist_exact": true,
+    "excluded_canaries": 10
+  },
+  "runtime_layer_keys": {
+    "exit_code": 0,
+    "seconds": 34.631
+  },
+  "security_audit": {
+    "exit_code": 0,
+    "seconds": 2.923
+  },
+  "secret_gate": {
+    "exit_code": 0,
+    "seconds": 10.541
+  },
+  "https_smoke_diagnostic_run": {
+    "exit_code": 0,
+    "seconds": 150.566
+  },
+  "hosted_candidate_ci": "not run; no new hosted CI PASS claimed",
+  "backend_regression": {
+    "tests": 447,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 976.708,
+    "scope": "full regression including PostgreSQL Testcontainers"
+  },
+  "development_image_checks": {
+    "build": {
+      "build_exit": 0,
+      "seconds": 40.233,
+      "scan_exit": 0,
+      "counts": {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 1,
+        "LOW": 1,
+        "UNKNOWN": 0
+      }
+    },
+    "runtime": {
+      "build_exit": 0,
+      "seconds": 27.18,
+      "scan_exit": 0,
+      "counts": {
+        "CRITICAL": 0,
+        "HIGH": 0,
+        "MEDIUM": 0,
+        "LOW": 0,
+        "UNKNOWN": 0
+      }
+    }
+  },
+  "frontend_regression_stages": {
+    "install": 0.234,
+    "typecheck": 6.909,
+    "lint": 11.731,
+    "unit": 2.358,
+    "build": 0.727,
+    "browser-install": 0.697,
+    "browser": 7.741
+  },
+  "audit_unit_tests": 32,
+  "bootstrap_adversarial_tests": 3,
+  "guard_checks": 16,
+  "https_smoke_final": {
+    "exit_code": 0,
+    "seconds": 120.936
+  },
+  "https_smoke_checks": {
+    "production_stack_healthy": true,
+    "trusted_https_spa": true,
+    "fresh_https_login": true,
+    "authenticated_business_read": true,
+    "anonymous_denied": true,
+    "csrf_enforced": true,
+    "secure_httponly_cookies": true,
+    "postgres_private": true,
+    "backend_private": true,
+    "ordinary_bootstrap_disabled_restart": true
+  },
+  "frontend_context_and_layer_gate": {
+    "image_id": "sha256:d135ab9577e9795c240382beb1018d2b627154fdbd12fc13c26d3d9dc53a21de",
+    "excluded_canary_paths": 27,
+    "context_allowlist_exact": true,
+    "runtime_layers": 13,
+    "unexpected_private_key_files": [],
+    "known_public_fixture_libraries": [],
+    "forbidden_build_or_static_files": [],
+    "verdict": "PASS"
+  },
+  "preservation": {
+    "original_containers": 9,
+    "original_volumes": 49,
+    "original_image_tags": 9,
+    "original_file_anchors": 2736,
+    "original_containers_and_states_preserved": true,
+    "all_original_volumes_preserved": true,
+    "all_original_image_tags_preserved": true,
+    "protected_files_and_historical_evidence_preserved": true,
+    "owner_47_business_fingerprints_preserved": true,
+    "business_source_unchanged": true,
+    "head_unchanged": true,
+    "staging_empty": true,
+    "no_existing_smoke_state": true
+  },
+  "final_targeted_gate_exit_codes": {
+    "audit-tests": 0,
+    "bootstrap-tests": 0,
+    "guards": 0,
+    "workflow-policy": 0,
+    "actionlint": 0,
+    "whitespace": 0
+  },
+  "publication_scan": {
+    "files": 751,
+    "new_findings": 0,
+    "reviewed_marker_policy": "unchanged exact public source marker fixture",
+    "historical_secret_provenance": "unresolved"
+  },
+  "selected_builder_sbom_coverage": {
+    "components": 1227,
+    "npm_components": 215,
+    "cargo_components": 980,
+    "required_representative_packages_detected": true,
+    "missing": []
+  },
+  "assessment_scope": "Preserved pre-publication local evidence; candidate_published and hosted_candidate_ci describe that assessment, not later publication status.",
+  "publication_review": {
+    "chromium_install": "pinned pnpm install --frozen-lockfile; remaining npm ci removed",
+    "audit_tests": 32,
+    "bootstrap_tests": 3,
+    "guard_checks": 17,
+    "pins_rechecked": true,
+    "hosted_ci": "requires actual post-push verification"
+  }
+}

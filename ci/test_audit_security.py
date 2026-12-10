@@ -29,6 +29,7 @@ class AuditTests(unittest.TestCase):
         self.npm_code = 0
         self.reports = {n: {'Results': [{'Type': 'jar' if n == 'backend' else 'node-pkg', 'Vulnerabilities': []}]}
                         for n in audit.COMPONENTS}
+        self.reports['build_frontend']['Results'].append({'Type': 'cargo', 'Vulnerabilities': []})
         runtime = {n: {'tag': n} for n in ('backend', 'frontend', 'migrator', 'postgres')}
         builds = {n: {'tag': n, 'scope': 'build-only'} for n in ('build_backend', 'build_frontend', 'build_migrator')}
         (self.out/'images.json').write_text(json.dumps(runtime))
@@ -39,7 +40,7 @@ class AuditTests(unittest.TestCase):
         (self.bundle/name).write_text(json.dumps(data))
 
     def command(self, args, cwd, **kwargs):
-        if str(args[0]).startswith('npm'):
+        if args[1] == 'audit':
             return subprocess.CompletedProcess(args, self.npm_code, json.dumps(self.npm).encode(), b''), 0.1
         if isinstance(self.scanner_failure, Exception):
             raise self.scanner_failure
@@ -175,6 +176,26 @@ class AuditTests(unittest.TestCase):
     def test_java_analysis_required(self):
         self.reports['backend']['Results'][0]['Type'] = 'alpine'
         self.execute('java_analysis_missing')
+
+    def test_native_toolchain_inventory_required(self):
+        self.reports['build_frontend']['Results'] = self.reports['build_frontend']['Results'][:1]
+        self.execute('frontend_toolchain_analysis_missing')
+
+    def test_javascript_toolchain_analysis_required(self):
+        self.reports['build_frontend']['Results'] = self.reports['build_frontend']['Results'][1:]
+        self.execute('frontend_toolchain_analysis_missing')
+
+    def test_pnpm_advisory_high_cannot_hide_behind_zero_counts(self):
+        self.npm = {'metadata': self.npm['metadata'], 'advisories': {
+            '123': {'module_name': 'tar', 'severity': 'high', 'vulnerable_versions': '<8'}}}
+        self.execute('invalid_npm_report')
+
+    def test_pnpm_advisory_high_blocks(self):
+        self.npm = {'metadata': self.npm['metadata'], 'advisories': {
+            '123': {'module_name': 'tar', 'severity': 'high', 'vulnerable_versions': '<8'}}}
+        self.npm['metadata']['vulnerabilities']['high'] = 1
+        self.npm_code = 1
+        self.execute('vulnerability_findings')
 
     def test_build_inventory_required(self):
         (self.out/'build-stages.json').unlink()

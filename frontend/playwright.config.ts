@@ -19,7 +19,7 @@ export default defineConfig({
     video: 'off',
   },
   webServer: {
-    command: process.env.STOCKFLOW_PRODUCTION_E2E==='1'?`node node_modules/vite/bin/vite.js preview --host localhost --port ${port}`:`npm run dev -- --port ${port}`,
+    command: process.env.STOCKFLOW_PRODUCTION_E2E==='1'?`node node_modules/vite/bin/vite.js preview --host localhost --port ${port}`:`pnpm run dev -- --port ${port}`,
     url: origin,
     ignoreHTTPSErrors: true,
     reuseExistingServer: false,

@@ -35,20 +35,21 @@ jobs:
           cache-dependency-path: backend/pom.xml
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: '24'
+          node-version: '24.22.3'
           package-manager-cache: false
-          cache: ${{ vars.CI_ZERO_SPEND_CONFIRMED == 'true' && 'npm' || '' }}
-          cache-dependency-path: frontend/package-lock.json
       - name: Select ephemeral verification tool directory
         run: echo "CI_TOOLS_DIR=$RUNNER_TEMP/stockflow-tools" >> "$GITHUB_ENV"
       - name: Install checksum-pinned verification tools
         run: python3 ci/install-tools.py --dest "$CI_TOOLS_DIR" actionlint gitleaks trivy
+      - name: Install complete checksum-pinned frontend toolchain
+        run: node frontend/docker/install-pnpm.cjs "$CI_TOOLS_DIR/pnpm"
       - name: Validate workflow syntax and policy
         run: |
           "$CI_TOOLS_DIR/actionlint" -color
           python3 ci/validate-policy.py
           python3 ci/verify-guards.py
           python3 -m unittest discover -s ci -p test_audit_security.py
+          python3 -m unittest discover -s ci -p test_frontend_toolchain.py
       - name: Redacted current and full reachable-history secret scan
         run: python3 ci/pipeline.py secrets
       - name: Java 21 build and full PostgreSQL Testcontainers regression
@@ -63,7 +64,7 @@ jobs:
       - name: Chromium Linux dependencies
         working-directory: frontend
         run: |
-          npm ci --no-audit --no-fund
+          "$CI_TOOLS_DIR/pnpm/pnpm" install --frozen-lockfile
           node node_modules/@playwright/test/cli.js install-deps chromium
       - name: Node 24 typecheck lint unit build and browser tests
         run: python3 ci/pipeline.py frontend --installed

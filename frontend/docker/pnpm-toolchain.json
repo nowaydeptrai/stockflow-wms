@@ -1,0 +1,35 @@
+{
+  "version": "12.28.0",
+  "distribution": {
+    "name": "pnpm",
+    "url": "https://registry.npmjs.org/pnpm/-/pnpm-12.28.0.tgz",
+    "integrity": "sha512-Hb5zvDuXWpKAPLWLXmXnYawi5gmQ5rxbXYm3PfYW7sdKruX4MpDd1ij+wpiP6Gn7+4gRf2iiyGxdElvatzITaQ=="
+  },
+  "platforms": {
+    "linux-x64-musl": {
+      "name": "@pnpm/exe.linux-x64-musl",
+      "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64-musl/-/exe.linux-x64-musl-12.28.0.tgz",
+      "integrity": "sha512-jo5Gg5DvgMuV8oZ+aViLZ0CSJjeYx+jqZPVste3+Tf82YD72QTYHQHIDNQpdHwEws6d9Y2GZRVO15+233JI0JQ=="
+    },
+    "linux-arm64-musl": {
+      "name": "@pnpm/exe.linux-arm64-musl",
+      "url": "https://registry.npmjs.org/@pnpm/exe.linux-arm64-musl/-/exe.linux-arm64-musl-12.28.0.tgz",
+      "integrity": "sha512-uMQ0jc3pUo69gqV5Tl1k8MyImxxPdV+sinicJHRcNDkRG/DDdB1CyN8uV7C2B1zXG+k/qGviWD/d05XRljzzAg=="
+    },
+    "linux-x64": {
+      "name": "@pnpm/exe.linux-x64",
+      "url": "https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.28.0.tgz",
+      "integrity": "sha512-hzT0UVCGIcvN+1/kCLLmBXV0OU8xAtW7wCGEZYr+KHiotWBUIvxtLLxeuZ+lQ1RBdBxkeFn1DYSxRIR3B/PrJg=="
+    },
+    "win32-x64": {
+      "name": "@pnpm/exe.win32-x64",
+      "url": "https://registry.npmjs.org/@pnpm/exe.win32-x64/-/exe.win32-x64-12.28.0.tgz",
+      "integrity": "sha512-JT4sRqf2wGGDoV7Fsnl3a7Oj4h76GIYTKFaRr0x/seikXAkc8S+wUI1OoXQLs+pps0kGiaU9/FUMRO3QrWFP3w=="
+    }
+  },
+  "sourceInventory": {
+    "url": "https://raw.githubusercontent.com/pnpm/pnpm/v12.28.0/Cargo.lock",
+    "integrity": "sha512-a16u456EKh/aW8w9pONajugYmQ9gb5gxm3ZuiacS34oVhm8G+/ZmGdX3NyYByIuJhzKhFG+/5zMPHLf6gP0bqQ==",
+    "path": "upstream/Cargo.lock"
+  }
+}

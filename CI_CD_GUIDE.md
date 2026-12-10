@@ -1,5 +1,32 @@
 # GitHub Actions CI and controlled local delivery
 
+## Frontend toolchain remediation candidate
+
+The frontend builders now start with pinned Alpine 3.24 and its signed Node 24 LTS
+package, without npm, Yarn or Corepack. A checksum-pinned bootstrap installs the
+complete supported pnpm 12.28.0 distribution, its native executable and its upstream
+Rust source dependency inventory. No bundled build helpers are removed or replaced.
+CI installs the same distribution and uses frozen `pnpm-lock.yaml` installs.
+The legacy npm lockfile and patcher remain as migration evidence, outside the active
+install flow. Application package/version pairs are unchanged.
+
+The dependency gate runs `pnpm audit --json --audit-level high`. Its existing
+`npm-audit.json`, `npm_counts` and failure-reason names remain for report consumer
+compatibility. The audit accepts pnpm's advisory response and fails closed on
+contradictory High/Critical counts. Every runtime and actual build-stage image still
+receives the complete Trivy severity scan. The frontend build additionally requires
+Rust dependency analysis; missing native-tool inventory blocks acceptance.
+
+Native-tool source inventories can conservatively include dependencies not linked
+into the executable. Retain their findings and distinguish them from proven
+runtime exploitability. No hosted CI PASS is established by local remediation.
+See [the candidate report](FRONTEND_TOOLCHAIN_REMEDIATION.txt),
+[per-CVE before/after ledger](deployment/frontend-toolchain-findings.csv) and
+[sanitized results](deployment/frontend-toolchain-remediation.json). The candidate
+has zero High/Critical across the seven production components, with one different
+Medium and one Low retained in the native-tool source inventory. The same distinct
+advisories appear in the development builder; its runtime scan is clean.
+
 ## Audit failure diagnostics
 
 The audit stage distinguishes `BLOCKED / vulnerability_findings` from scanner,
@@ -18,13 +45,14 @@ cannot reuse stale output or overwrite the earlier scanner report.
 Targeted checks: `python -m unittest discover -s ci -p test_audit_security.py`.
 See [the b6ba1b3 investigation](CI_AUDIT_INVESTIGATION.md): the hosted failure is a
 correct security block, not permission to waive the 21 High build-tool findings.
-The remaining 21 High and five Medium npm build-tool findings are documented in
+The f19eae4 baseline's 21 High and five Medium npm build-tool findings are documented in
 [the final assessment](FINAL_SECURITY_ASSESSMENT.txt) and
 [the individual CVE ledger](deployment/final-security-assessment.csv).
-All 28 targeted audit tests and 16 guard checks pass locally; this is not a hosted
-CI PASS or resolution of the vulnerability gate.
+The candidate passes 32 audit tests, three adversarial bootstrap tests and the
+original 16 guard checks locally. Publication review adds a pnpm consistency
+guard (17 total). This does not establish a new hosted CI PASS.
 
-Phase13.9 update: CI builds the patched PostgreSQL candidate once and uses that
+Historical Phase13.9 baseline: CI builds the patched PostgreSQL candidate once and uses that
 same image for the full447-test Testcontainers stage and Compose smoke. Container
 auditing now includes every runtime image and the actual cached Java compiler /
 frontend build stages. The current local candidates have0 runtime Critical/High,

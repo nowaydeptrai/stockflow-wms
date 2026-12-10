@@ -2,6 +2,7 @@
 Run from repository root after building stockflow-frontend:phase132.
 """
 import hashlib
+import argparse
 import json
 from pathlib import Path
 import re
@@ -10,8 +11,13 @@ import subprocess
 import tarfile
 import tempfile
 
-IMAGE = 'stockflow-frontend:phase132'
-OUTPUT = Path('backend/logs/phase132/image-verification.json')
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--image', default='stockflow-frontend:phase132')
+parser.add_argument('--output', type=Path, default=Path('backend/logs/phase132/image-verification.json'))
+parser.add_argument('--keep-test-image', action='store_true')
+args = parser.parse_args()
+IMAGE = args.image
+OUTPUT = args.output
 
 
 def docker(*args):
@@ -26,7 +32,8 @@ with tempfile.TemporaryDirectory(prefix='stockflow-phase132-context-') as tempor
     root = Path(temporary)
     (root / '.dockerignore').write_bytes(Path('frontend/.dockerignore').read_bytes())
     (root / 'Dockerfile').write_text('FROM ' + IMAGE + '\nCOPY . /proof/\nENTRYPOINT ["sh","-c","find /proof -type f | sort"]\n')
-    allowed = ['Dockerfile.production', 'package.json', 'package-lock.json', 'index.html', 'vite.config.ts',
+    allowed = ['Dockerfile.production', 'package.json', 'package-lock.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+               'docker/install-pnpm.cjs', 'docker/pnpm-toolchain.json', 'index.html', 'vite.config.ts',
                'vitest.config.ts', 'playwright.config.ts', 'tsconfig.json', 'tsconfig.app.json',
                'tsconfig.node.json', 'nginx.conf', 'src/main.tsx', 'public/allowed.svg', 'docker/nginx.production.conf']
     forbidden = ['.env', '.env.production', '.npmrc', 'credentials.pem', 'secrets/jwt-private.pem',
@@ -34,6 +41,7 @@ with tempfile.TemporaryDirectory(prefix='stockflow-phase132-context-') as tempor
                  'e2e/private.spec.ts', 'node_modules/private.js', 'dist/private.js', 'public/private.env',
                  'public/.env.local', 'public/task13.md', 'public/backup.sql', 'public/secrets/hidden.json',
                  'src/keys/private.key', 'src/module.test.ts', 'public/data.dump', 'public/proof.zip',
+                 'public/private.yaml', 'public/private.yml', 'public/pnpm-lock.yaml',
                  'public/logs/trace.log', 'docker/.env', '.git/config']
     for name in allowed + forbidden:
         target = root / name
@@ -47,7 +55,8 @@ with tempfile.TemporaryDirectory(prefix='stockflow-phase132-context-') as tempor
         report['excluded_canary_paths'] = len(forbidden)
         report['context_allowlist_exact'] = True
     finally:
-        docker('image', 'rm', tag)
+        if not args.keep_test_image:
+            docker('image', 'rm', tag)
 
 with tempfile.TemporaryDirectory(prefix='stockflow-phase132-layers-') as temporary:
     archive = Path(temporary) / 'image.tar'
@@ -71,8 +80,9 @@ with tempfile.TemporaryDirectory(prefix='stockflow-phase132-layers-') as tempora
                             public_fixtures.append(name)
                         else:
                             private_files.append(name)
-                    if name.startswith(('build/', 'root/.npm/', 'app/', 'usr/local/bin/node')) or (
-                        name.startswith('usr/share/nginx/html/') and re.search(r'(?:^|/)(?:\.env|secrets|logs|node_modules|src)(?:/|$)|\.(?:pem|key|log|md|map|dump|env)$', name)):
+                    if name.startswith(('build/', 'root/.npm/', 'app/', 'usr/local/bin/node', 'usr/bin/node',
+                                        'opt/pnpm', 'root/.local/share/pnpm/', 'usr/local/bin/pnpm')) or (
+                        name.startswith('usr/share/nginx/html/') and re.search(r'(?:^|/)(?:\.env|secrets|logs|node_modules|src)(?:/|$)|\.(?:pem|key|log|md|map|dump|env|yaml|yml)$', name)):
                         forbidden_files.append(name)
     report.update({'runtime_layers': count, 'unexpected_private_key_files': private_files,
                    'known_public_fixture_libraries': public_fixtures, 'forbidden_build_or_static_files': forbidden_files})

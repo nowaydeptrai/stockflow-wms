@@ -24,6 +24,8 @@ docker/**
 !docker/nginx.production.conf
 !docker/patch-npm.cjs
 !docker/npm-build-patches.json
+!docker/install-pnpm.cjs
+!docker/pnpm-toolchain.json
 
 **/.env
 **/.env.*
@@ -58,3 +60,8 @@ docker/**
 **/*.zip
 **/*.tar
 **/*.gz
+**/*.yaml
+**/*.yml
+# Only the reviewed root pnpm configuration is a public YAML build input.
+!pnpm-lock.yaml
+!pnpm-workspace.yaml

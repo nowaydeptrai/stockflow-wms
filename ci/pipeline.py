@@ -37,6 +37,8 @@ def run(args,cwd=ROOT,allowed=(0,),timeout=1800):
 
 
 def tool(name):
+    if name=='pnpm':
+        return Path(os.environ.get('CI_TOOLS_DIR',str(ROOT/'.temp/ci-tools')))/'pnpm'/('pnpm.exe' if os.name=='nt' else 'pnpm')
     return Path(os.environ.get('CI_TOOLS_DIR',str(ROOT/'.temp/ci-tools')))/(name+('.exe' if os.name=='nt' else ''))
 
 
@@ -71,7 +73,7 @@ def backend(tests=None):
 
 def frontend(installed=False):
     node='node'
-    steps=[('install',['npm','ci','--no-audit','--no-fund']),
+    steps=[('install',[str(tool('pnpm')),'install','--frozen-lockfile']),
            ('typecheck',[node,'node_modules/typescript/bin/tsc','-b']),
            ('lint',[node,'node_modules/eslint/bin/eslint.js','.']),
            ('unit',[node,'node_modules/vitest/vitest.mjs','run']),
@@ -81,7 +83,6 @@ def frontend(installed=False):
     measurements={}
     for name,args in steps:
         if installed and name=='install':continue
-        if os.name=='nt' and args[0]=='npm':args[0]='npm.cmd'
         _,measurements[name]=run(args,ROOT/'frontend')
     write('frontend.json',{'stages':measurements,'browser':'Chromium; session/workspace/posting recovery fixtures; no production TLS bypass'})
 

@@ -24,6 +24,8 @@ def require(name,value):
 with tempfile.TemporaryDirectory(prefix='stockflow-ci-guards-') as directory:
     folder=Path(directory)
     (folder/'ci').mkdir();shutil.copytree(ROOT/'.github',folder/'.github')
+    for name in ('frontend/package.json','frontend/docker/pnpm-toolchain.json'):
+        target=folder/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/name,target)
     script=folder/'ci/validate-policy.py';shutil.copy2(ROOT/'ci/validate-policy.py',script)
     def policy():return subprocess.run([sys.executable,str(script)],capture_output=True).returncode
     require('valid_workflows_pass_policy',policy()==0)
@@ -31,6 +33,7 @@ with tempfile.TemporaryDirectory(prefix='stockflow-ci-guards-') as directory:
     for name,bad in [('mutable_action',original.replace('d23441a48e516b6c34aea4fa41551a30e30af803','v6')),
                      ('write_permission',original.replace('contents: read','contents: write')),
                      ('privileged_pr',original+'\npull_request_target:\n'),
+                     ('legacy_npm_install',original.replace('"$CI_TOOLS_DIR/pnpm/pnpm" install --frozen-lockfile','npm ci')),
                      ('unbounded_timeout',original.replace('timeout-minutes:','unbounded:'))]:
         workflow.write_text(bad);require(name+'_refused',policy()!=0)
     workflow.write_text(original)

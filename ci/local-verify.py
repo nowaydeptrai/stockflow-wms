@@ -23,15 +23,21 @@ def main():
     shutil.copy2(ROOT/'backend/docs/AUTHORIZATION_MATRIX.md',folder/'backend/docs/AUTHORIZATION_MATRIX.md')
     for name in ('backend','frontend'):
         for source in (ROOT/name).iterdir():
-            if source.is_file() and (source.name in ('pom.xml','mvnw','mvnw.cmd','Dockerfile','Dockerfile.production','.dockerignore') or source.suffix in ('.json','.ts','.js','.html')):
+            if source.is_file() and (source.name in ('pom.xml','mvnw','mvnw.cmd','Dockerfile','Dockerfile.production','.dockerignore','pnpm-lock.yaml','pnpm-workspace.yaml') or source.suffix in ('.json','.ts','.js','.html')):
                 shutil.copy2(source,folder/name/source.name)
     shutil.copy2(ROOT/'docker-compose.production.yml',folder/'docker-compose.production.yml')
     env=dict(os.environ)
     node=Path(os.environ.get('CI_NODE_BIN',str(Path.home()/'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin')))
     if os.name=='nt' and node.exists():env['PATH']=str(node)+os.pathsep+env['PATH']
-    env['CI_TOOLS_DIR']=str(ROOT/'.temp/ci-tools')
+    # Scanner binaries are copied read-only; bootstrap only into this new workspace.
+    tools=folder/'.temp/ci-tools';tools.mkdir(parents=True)
+    for name in ('actionlint','gitleaks','trivy'):
+        binary=name+('.exe' if os.name=='nt' else '')
+        shutil.copy2(ROOT/'.temp/ci-tools'/binary,tools/binary)
+    env['CI_TOOLS_DIR']=str(tools)
     env['CI']='true'
-    stages=[('backend',[sys.executable,'ci/pipeline.py','backend','--tests=PersistenceIntegrationTests,AuthenticationIntegrationTests']),
+    stages=[('frontend-toolchain',['node','frontend/docker/install-pnpm.cjs',str(tools/'pnpm')]),
+            ('backend',[sys.executable,'ci/pipeline.py','backend','--tests=PersistenceIntegrationTests,AuthenticationIntegrationTests']),
             ('frontend',[sys.executable,'ci/pipeline.py','frontend']),
             ('secrets',[sys.executable,'ci/pipeline.py','secrets','--history-repo',str(ROOT)]),
             ('images',[sys.executable,'ci/pipeline.py','images']),
@@ -46,7 +52,7 @@ def main():
         result['stages'][name]={'exit_code':p.returncode,'seconds':round(time.monotonic()-start,3)}
         (OUT/'local-result.json').write_text(json.dumps(result,indent=2))
         print(name+': '+('PASS' if p.returncode==0 else 'FAIL'),flush=True)
-        if name=='images' and p.returncode:break
+        if name in ('images','frontend-toolchain') and p.returncode:break
     # Keep only sanitized metadata at the private phase evidence location.
     bundle=folder/'backend/logs/phase137/pipeline/bundle'
     if bundle.exists():shutil.copytree(bundle,OUT/'bundle',dirs_exist_ok=True)

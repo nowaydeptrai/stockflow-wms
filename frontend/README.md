@@ -2,16 +2,29 @@
 
 The private v0.12.0-rc.1 candidate provides the complete Task 12 operational workspace. Spring Boot owns permissions, warehouse scope, authoritative metrics and business rules. See the [final acceptance report](docs/TASK12_FINAL_ACCEPTANCE_REPORT.md) and [release manifest](docs/TASK12_RELEASE_MANIFEST.md) for verification, local artifacts and launch restrictions.
 
-Use Node 24 LTS and run the following commands from this directory after starting the backend.
+Use Node 24 LTS (verified with 24.22.3). From this directory, bootstrap the pinned
+pnpm distribution once into a new local directory, then start the frontend:
 
 ```powershell
-npm ci
-npm run dev
+node docker/install-pnpm.cjs ../.temp/frontend-tools/pnpm
+$env:Path = "$(Resolve-Path ../.temp/frontend-tools/pnpm);$env:Path"
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
 Open https://localhost:5173. Vite serves HTTPS with a local development certificate, then proxies /api to the loopback backend. Production uses a trusted HTTPS ingress.
 
-Run npm run typecheck, npm run lint, npm test, npm run build and npm run test:e2e. The live Playwright check uses an existing test account from the local credential provider. Its environment variables, startup steps and cleanup contract are in the [development setup](../backend/docs/DEVELOPMENT_SETUP.md#phase-121-local-browser-development).
+Run `pnpm run typecheck`, `pnpm run lint`, `pnpm test`, `pnpm run build` and
+`pnpm run test:e2e`. The bootstrap refuses to overwrite an existing installation;
+reuse its executable or choose a new directory for an upgrade. On Linux, add that
+installation directory to `PATH` instead of using the PowerShell assignment.
+`pnpm-lock.yaml` is the install/audit lockfile; its two YAML documents include both
+the package manager and application dependencies. `package-lock.json` is retained
+as the historical migration baseline, not an installation input. The pnpm import
+preserved all 227 application package/version pairs. Do not regenerate dependencies
+with npm or use unsupported overrides.
+
+The live Playwright check uses an existing test account from the local credential provider. Its environment variables, startup steps and cleanup contract are in the [development setup](../backend/docs/DEVELOPMENT_SETUP.md#phase-121-local-browser-development).
 
 See [architecture](docs/FRONTEND_ARCHITECTURE.md), [API coverage](docs/FRONTEND_API_COVERAGE.md) and [browser security](docs/FRONTEND_SECURITY_DESIGN.md).
 

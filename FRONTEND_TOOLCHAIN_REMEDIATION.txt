@@ -1,0 +1,191 @@
+Publication review note
+The assessment below records the pre-publication candidate and its preserved local
+evidence. Final pre-push review found and corrected the Chromium setup step's
+remaining npm ci invocation: it now uses the pinned pnpm executable with a frozen
+lockfile. Workflow policy and an additional guard reject npm install/ci regression.
+The final review verifies 32 audit tests, three bootstrap tests and 17 guard checks
+(the original 16 plus the npm-regression guard). Registry integrity pins and the
+upstream Cargo.lock checksum were independently rechecked. Publication is authorized;
+hosted CI status must be verified from the exact pushed commit, not inferred here.
+
+Frontend build-toolchain remediation candidate
+Baseline: f19eae427d8e896db41fd9c3958b8b1299ae5729
+Date: 2026-12-10, Asia/Saigon. Budget/cost: 0 VND.
+Status: local candidate for review; no commit, push, deployment or Task 14.
+
+Result
+The proposed production toolchain has zero High and Critical findings across all
+seven CI runtime/build components. All original 21 High and five Medium findings
+are absent from its actual image scans. The frontend Rust source inventory retains
+one different Medium and one Low finding. Both are reported, without suppression.
+The corresponding development builder/runtime were also built and scanned: zero
+High/Critical, with the same source-inventory Medium/Low in its builder only.
+These are candidate results, not a new hosted CI PASS or production approval.
+
+Baseline and evidence
+Latest inspected hosted run for f19eae4:
+https://github.com/nowaydeptrai/stockflow-wms/actions/runs/48580003696
+Its sanitized diagnostics identify BLOCKED/vulnerability_findings, build_frontend,
+21 High/five Medium, and zero runtime findings. The original Dockerfile was then
+rebuilt with a unique local tag and a fresh vulnerability database, independently
+reproducing exactly those counts. The baseline and all historical evidence remain. Rejected experiment images are
+also retained as evidence and are not inputs to the selected build.
+Raw logs, scanner JSON, source inventories and detailed results are private under
+ignored backend/logs/toolchain-e87e63f159 and .temp/toolchain-e87e63f159.
+
+Selected implementation
+Both frontend Dockerfiles start from pinned Alpine 3.24, install signed Node
+24.22.3-r0, then bootstrap the complete supported pnpm 12.28.0 distribution.
+The builder never installs npm, Yarn or Corepack. This removes their vulnerable
+dependency chain before any application package is processed. The complete pnpm
+bundle retains its node-gyp helpers and tar 8.1.3; no bundled dependencies were
+replaced, removed, relabelled or overridden. Actual package inspection confirms
+no npm or tar-7 package is present. Application minimatch remains 11.0.11.
+
+The bootstrap checks SHA-512 for the full distribution, platform executable and
+upstream Cargo.lock; checks archive paths, package identities and executable
+version; rejects existing destinations and unsupported platforms; and has no
+fallback. Its full upstream Rust workspace inventory stays in the image so Trivy
+can report native-tool dependencies rather than treating a native binary as empty. The resulting builder SBOM identifies 1,227 components,
+including 215 npm and 980 Cargo components; representative application, pnpm, tar
+and RSA packages were explicitly verified in it.
+Positive bootstrap tests covered Linux x64 musl, Linux x64 glibc and Windows x64.
+The manifest also pins Linux arm64 musl; execution on arm64 was not tested.
+
+CI pins Node 24.22.3, bootstraps the same package manager without npm, and uses
+pnpm install --frozen-lockfile. The existing developer Docker entry point uses
+the same builder; its Nginx base is pinned to the reviewed production base and
+uses signed Alpine security upgrades. Existing environments were not rebuilt or
+restarted in place. All test images have new unique names.
+
+pnpm-lock.yaml was imported from the original npm lock. All 227 application
+package/version pairs are unchanged. The final lock has two YAML documents:
+17 package-manager distribution/platform entries, then the application graph.
+Both the frozen install and pnpm audit understand this format. Image scanning
+also inspects actual installed package metadata and the Rust source inventory.
+package-lock.json and the old patcher remain as historical migration inputs;
+neither is used by the active install/audit flow. No business source was changed.
+
+Candidate comparison
+1. Supported npm 12.2.3 on the official Node 24 Alpine base built successfully,
+   but its actual scan reported 22 High and six Medium. Its vendor dependency
+   ranges remain tar 7, glob 13, minimatch 10. Compatible tar/glob patches were
+   already represented by the 21 High/five Medium baseline. Rejected.
+2. The original official Node 24 Alpine builder is supported but retains npm's
+   vulnerable graph. Node 24.22.3 on Alpine 3.24 provides a supported npm-free
+   runtime package and passes compatibility checks. Switching distribution alone
+   while keeping npm would not address the JavaScript advisories.
+3. Node 26 is LTS upstream, but the application declares >=24 <25. A Node-major
+   change is unnecessary when the supported Node-24 solution works; no engine
+   constraint was forced or widened. Node 25 is EOL and was not selected.
+4. pnpm 11.29.0 built, but its packaged-tool scan reported 22 High and one Medium
+   (including bundled tar 7.5.23). Rejected; a clean-looking bundle is insufficient.
+5. Yarn 4.19.0 built and its distribution image scan returned zero findings. That
+   scan alone does not prove coverage of bundled dependencies. A full Yarn lock/
+   install migration was not promoted because the pnpm candidate already preserves
+   the exact application graph and passes the full requested verification.
+6. pnpm 12.28.0 with signed Alpine Node 24 is selected. It provides the effective
+   supported dependency replacement and a frozen, verified install path with no
+   unsupported overrides. Its conservative native source inventory is retained.
+
+Compatibility, reproducibility, performance and maintenance
+Linux typecheck, lint, 65 unit tests and production build passed. The updated
+frontend pipeline also passed end-to-end on isolated Windows Node 24.22.3:
+frozen install, typecheck, lint, 65 unit tests, build, browser install and all seven
+existing CI Chromium session/workspace/recovery tests. Live owner-data browser
+workflows were not invoked. Full backend regression passed: 447 tests, no failures,
+errors or skips, using isolated PostgreSQL Testcontainers.
+
+All 30 production output files are byte-identical to the npm baseline and to a
+second clean rebuild. Complete image bit-reproducibility is not claimed: signed
+OS upgrades remain live, as required by the existing security policy. Dependency
+archives and package-manager assets are integrity pinned; application installs
+are frozen. A cold no-cache candidate rebuild took 99.919 s; final cached build
+and runtime targets took 2.403 s and 4.337 s. The baseline rebuild took 43.339 s
+with different cache/concurrency conditions; these timings are not a fair claim
+of a speedup or slowdown. All builds used local/free resources.
+
+Maintenance consists of normal Node/Alpine security updates, pnpm release review,
+updating the complete distribution/platform/source-inventory pins together, and
+rerunning scans and compatibility checks. No custom dependency fork or override
+must be maintained. Existing caches were preserved; pnpm has its own cache key.
+Package-manager version mismatch fails through pmOnFail:error and CI pin validation.
+Default pnpm supply-chain protections were kept; no broad build-script permission,
+release-age bypass or exotic-source exception was added.
+
+Security gates
+The original seven runtime/build components remain mandatory. Full severity scans
+include unfixed and build-only findings. High/Critical findings still block.
+The frontend builder now additionally requires Rust analysis, so a missing native
+source inventory cannot yield acceptance. The dependency gate uses pnpm audit;
+legacy npm-audit.json/npm_counts/reason names remain only for consumer compatibility.
+Both advisory response shapes are validated; contradictory High/Critical counts
+fail closed. Database-only retention, stale-PASS refusal, unique scanner reports,
+complete inventories and release-assembly checks remain in place.
+
+32 audit tests, three offline adversarial bootstrap tests, all 16 existing guard
+checks, workflow policy, actionlint and whitespace checks pass. Publication review scanned
+751 eligible files with zero new findings under the unchanged exact public-marker
+fixture policy. Historical secret provenance remains unresolved. The bootstrap tests
+reject tampered archives, traversal paths and overwriting an existing tool.
+Current-source/reachable-history secret gates passed. Four runtime images passed
+the existing layer-level private-key checks, with zero unexpected private keys.
+A synthetic context test blocks ten sensitive inputs, including private YAML;
+only the two reviewed root pnpm YAML files are newly allowed. The existing
+frontend context/all-layer verifier also passed with 27 exclusion canaries and
+no build tools or private static files in runtime layers.
+
+Trusted HTTPS smoke
+A fresh diagnostic stack completed all ten unchanged checks: stack health, trusted
+CA/hostname-verified SPA, fresh login, authenticated read, anonymous denial, CSRF,
+Secure/HttpOnly/SameSite cookies, private database/backend ports and ordinary
+bootstrap-disabled backend restart. TLS verification and trust stores were not
+weakened. A first attempt failed before completion and its evidence was retained;
+its cause was not conclusively established. An unmodified final run also passed all ten checks in 120.936 s,
+with the exact final frontend image. Both successful runs are recorded in the
+machine-readable summary. Smoke uses fresh synthetic data
+and cleans only its exact uniquely owned resources.
+
+Remaining findings, separate from the original 26
+MEDIUM CVE-2023-49092: rsa 0.9.10 in the pnpm v12.28.0 Rust workspace inventory.
+Scanner fixed-version metadata says 0.10.0, while the upstream GitHub advisory
+still lists no patched version. This discrepancy is retained. The timing attack
+requires private-key RSA operations with observable timing; such signing is not
+part of the frontend build. The workspace lock can include unused features, and
+binary linkage/reachability is not proven. It remains an open conservative
+build-tool finding, not a runtime frontend dependency. No forced crate upgrade.
+https://github.com/RustCrypto/RSA/security/advisories/GHSA-c38w-74pg-36hr
+
+LOW CVE-2025-47736: libsql-sqlite3-parser 0.13.0 in the same source inventory.
+Scanner lists no fixed release. Invalid UTF-8 input can trigger unsafe parsing/
+process failure. Build-time linkage/reachability is not established; retained as
+an upstream dependency finding, with no override or waiver.
+https://github.com/gwenn/lemon-rs/issues/86
+
+The deployment/frontend-toolchain-findings.csv ledger records every original CVE
+individually. deployment/frontend-toolchain-remediation.json contains sanitized
+component counts, candidate comparisons, tests and final preservation checks.
+
+Preservation and review boundary
+Existing containers, image references, volumes, business data, secrets, backups
+and historical evidence are preserved. Final checks confirm all nine original
+containers/states, 49 original volumes, nine registered image references and all
+47 recorded business fingerprints. Of 2,736 anchored files, only the authorized
+frontend Dockerfile/context source changes differ; protected evidence, backups
+and secrets match. HEAD remains f19eae4 and the staging area is empty. All application changes are toolchain,
+CI, context filtering or documentation; business logic is unchanged. No scanner
+suppression, build-stage exclusion, severity reduction, ignore-unfixed option or
+unsupported package override was used. No prune, commit, push, release tag,
+deployment, paid service, hosted workflow trigger or Task 14 action was performed.
+The proposed changes remain uncommitted for review; the latest hosted baseline
+still failed its security gate. No new hosted CI PASS is claimed.
+
+Upstream references
+https://registry.npmjs.org/npm/12.2.3
+https://registry.npmjs.org/pnpm/12.28.0
+https://github.com/pnpm/pnpm/releases/tag/v12.28.0
+https://pnpm.io/installation
+https://pnpm.io/supply-chain-security
+https://pnpm.io/settings
+https://nodejs.org/en/about/previous-releases
+https://dl-cdn.alpinelinux.org/alpine/v3.24/main/x86_64/APKINDEX.tar.gz

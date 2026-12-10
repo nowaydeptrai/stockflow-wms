@@ -1,5 +1,6 @@
 """Additional policy checks; actionlint is the authoritative YAML/expression linter."""
 from pathlib import Path
+import json
 import re
 
 root=Path(__file__).resolve().parent.parent
@@ -13,6 +14,10 @@ for path in (root/'.github/workflows').glob('*.yml'):
         assert use.startswith('./.github/workflows/') or re.fullmatch(r'[\w.-]+/[\w.-]+@[a-f0-9]{40}',use),use
     assert 'persist-credentials: false' in text
 ci=(root/'.github/workflows/ci.yml').read_text()
+assert not re.search(r'\bnpm\s+(?:ci|install)\b',ci)
+assert '"$CI_TOOLS_DIR/pnpm/pnpm" install --frozen-lockfile' in ci
+manager=json.loads((root/'frontend/docker/pnpm-toolchain.json').read_text())
+assert json.loads((root/'frontend/package.json').read_text())['packageManager']=='pnpm@'+manager['version']
 assert ci.count('ci/pipeline.py backend')==ci.count('ci/pipeline.py frontend')==1
 assert 'retention-days: 3' in ci and 'include-hidden-files: false' in ci
 assert 'github.event.repository.visibility' in ci
