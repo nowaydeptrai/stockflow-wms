@@ -50,11 +50,13 @@ jobs:
           python3 ci/verify-guards.py
           python3 -m unittest discover -s ci -p test_audit_security.py
           python3 -m unittest discover -s ci -p test_frontend_toolchain.py
+          python3 -m unittest discover -s ci -p test_backend_diagnostics.py
       - name: Redacted current and full reachable-history secret scan
         run: python3 ci/pipeline.py secrets
       - name: Java 21 build and full PostgreSQL Testcontainers regression
         timeout-minutes: 20
         run: |
+          python3 ci/backend_diagnostics.py
           chmod +x backend/mvnw
           docker info > /dev/null
           docker build -f deployment/postgres/Dockerfile -t "stockflow-ci-postgres:$GITHUB_RUN_ID" deployment/postgres

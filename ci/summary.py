@@ -5,6 +5,10 @@ from pathlib import Path
 
 folder=Path(__file__).resolve().parent.parent/'backend/logs/phase137/pipeline/bundle'
 summary={}
+diagnostics=folder.parent/'diagnostics/backend.json'
+if diagnostics.is_file():
+    try:summary['backend-diagnostics']=json.loads(diagnostics.read_text(encoding='utf-8'))
+    except (ValueError,OSError):summary['backend-diagnostics']={'status':'unavailable','reason':'invalid_diagnostics'}
 for name in ('backend','frontend','secrets','container-audit','npm-audit','audit-status','smoke'):
     path=folder/(name+'.json')
     if not path.is_file():summary[name]='not completed';continue

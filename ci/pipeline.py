@@ -32,7 +32,7 @@ def run(args,cwd=ROOT,allowed=(0,),timeout=1800):
     # Never echo raw build/test/scanner output. Retain only private ignored logs.
     OUT.mkdir(parents=True,exist_ok=True)
     (OUT/('command-'+str(time.time_ns())+'.log')).write_bytes(p.stdout+p.stderr)
-    if p.returncode not in allowed:raise RuntimeError('Stage failed; private log withheld: '+Path(str(args[0])).name)
+    if allowed is not None and p.returncode not in allowed:raise RuntimeError('Stage failed; private log withheld: '+Path(str(args[0])).name)
     return p,round(time.monotonic()-started,3)
 
 
@@ -58,15 +58,11 @@ def reviewed_marker_fixture(row,file,history_repo=None):
 
 def backend(tests=None):
     wrapper=str(ROOT/'backend/mvnw.cmd') if os.name=='nt' else './mvnw'
-    args=[wrapper,'-B','-ntp','verify','-DargLine=-Duser.timezone=UTC -Xmx1024m']
+    args=[wrapper,'-B','-ntp','--show-version','-e','verify','-DargLine=-Duser.timezone=UTC -Xmx1024m']
     if os.environ.get('CI_TEST_POSTGRES_IMAGE'):args.append('-Dstockflow.test.postgres-image='+os.environ['CI_TEST_POSTGRES_IMAGE'])
     if tests:args.append('-Dtest='+tests)
-    _,duration=run(args,ROOT/'backend')
-    counts={k:0 for k in ('tests','failures','errors','skipped')}
-    for path in (ROOT/'backend/target/surefire-reports').glob('TEST-*.xml'):
-        if tests and path.stem.rsplit('.',1)[-1] not in tests.split(','):continue
-        suite=ET.parse(path).getroot()
-        for key in counts:counts[key]+=int(suite.get(key,'0'))
+    from backend_diagnostics import execute
+    counts,duration=execute(ROOT,OUT,run,args,tests)
     write('backend.json',dict(counts,seconds=duration,scope=tests or 'full regression including PostgreSQL Testcontainers'))
     if not counts['tests'] or any(counts[k] for k in ('failures','errors','skipped')):raise RuntimeError('Missing, skipped or failed backend tests')
 

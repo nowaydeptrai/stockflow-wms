@@ -1,0 +1,46 @@
+CI acceptance: pre-publication verification
+2026-12-11, Asia/Saigon. Cost: 0 VND.
+
+Scope: pending backend diagnostics, Surefire evidence validation and existing assessment artifacts. No repeated CVE assessment or application/dependency migration.
+
+Diagnostics review
+Nonzero Maven exits, missing/failed/skipped reports and timeouts remain failures. Unchanged pre-run Surefire reports fail without deleting evidence. Reproduced an additional acceptance gap: a fresh XML report could declare zero failures while containing a failure element. Suite shape, required counters, testcase totals and failure/error/skip nodes are now checked for consistency. Source-validated frames and fixed classifications are published; raw messages, properties and error-line hashes are withheld. Existing business source, dependencies, Dockerfiles and security thresholds are unchanged.
+
+Fresh local security gate: PASS
+All seven current-source targets were built with new isolated tags, scanned using a newly downloaded Trivy vulnerability database and the existing fail-closed audit implementation. No ignore-unfixed, exception, suppression or omitted build stage. A fresh complete checksum-pinned pnpm 12.28.0 bootstrap was used for pnpm audit. Dependency counts: {"critical": 0, "high": 0, "info": 0, "low": 0, "moderate": 0}.
+
+backend: {"CRITICAL": 0, "HIGH": 0, "LOW": 0, "MEDIUM": 0, "UNKNOWN": 0}
+  stockflow-ci-30a41b2dddd2:backend
+  sha256:27c714b11c7cd9b8791a23324dc34ff7529d1b0b1a525e2640a9650018aea97b
+frontend: {"CRITICAL": 0, "HIGH": 0, "LOW": 0, "MEDIUM": 0, "UNKNOWN": 0}
+  stockflow-ci-30a41b2dddd2:frontend
+  sha256:0735265b11007b264830962fde13affae448d1bb4f2ad1f61da36f5f9bc62a57
+migrator: {"CRITICAL": 0, "HIGH": 0, "LOW": 0, "MEDIUM": 0, "UNKNOWN": 0}
+  stockflow-ci-30a41b2dddd2:migrator
+  sha256:acf82d1b714ea699b780378acf643106486cd8d5cfb38afc8ab69da3a2f46fc9
+postgres: {"CRITICAL": 0, "HIGH": 0, "LOW": 0, "MEDIUM": 0, "UNKNOWN": 0}
+  stockflow-ci-30a41b2dddd2:postgres
+  sha256:db8e6de3af2aa6362283ee07e8ac31d7af37baca564cc23ded0ae04807933e43
+build_backend: {"CRITICAL": 0, "HIGH": 0, "LOW": 0, "MEDIUM": 0, "UNKNOWN": 0}
+  stockflow-ci-30a41b2dddd2:backend-build-stage
+  sha256:f0077b5200bfc3c8e32a8b61b47ebf6a593bdcd94c312eee35adedb3c9660c5b
+build_frontend: {"CRITICAL": 0, "HIGH": 0, "LOW": 1, "MEDIUM": 1, "UNKNOWN": 0}
+  stockflow-ci-30a41b2dddd2:frontend-build-stage
+  sha256:458d6958977c051d4e8b39d3db58b7b0b1d0cf0e480a43ab3f614f0f5a95544b
+build_migrator: {"CRITICAL": 0, "HIGH": 0, "LOW": 0, "MEDIUM": 0, "UNKNOWN": 0}
+  stockflow-ci-30a41b2dddd2:migrator-build-stage
+  sha256:c9a5061fd2789a8f8907b57d1b86193667cec4f892acaf66c958ef939fe453d4
+
+Remaining findings (retained, no waiver)
+LOW CVE-2025-47736: libsql-sqlite3-parser 0.13.0; reported fixed: none; component: build_frontend; scope: build-only.
+MEDIUM CVE-2023-49092: rsa 0.9.10; reported fixed: 0.10.0; component: build_frontend; scope: build-only.
+Both are in /opt/pnpm/upstream/Cargo.lock, the conservative upstream Rust source inventory retained for native tool coverage. RSA timing exploitation requires attacker-observable private-key operations; parser exploitation needs crafted SQL reaching the affected parser. Reachability in the precompiled pnpm executable is not established. Rewriting the inventory cannot patch a binary; supported upstream toolchain updates are required. The Nginx runtime contains neither pnpm nor this inventory.
+
+Verification and reuse
+12 diagnostics tests, 32 audit tests, three bootstrap tests, all 17 guard checks, workflow/resource policy, actionlint and staged whitespace checks pass. Existing local Surefire evidence was read without rewriting: 441 tests across 31 suites, zero failures/errors/skips, and consistent testcase counters. The prior isolated 447-test backend and frontend/typecheck/lint/unit/build/browser evidence remains historical; no new full local regression is claimed. Business/dependency/image-source files match the previously validated pnpm migration. Hosted CI will independently run its unchanged full regression gates.
+
+Publication safety
+The repository is public and the workflow uses standard Ubuntu runners; no paid operation or settings change is requested. A whole-working-directory scan detected an existing ignored private key. The key is untracked, remains untouched and is excluded from the index. Publication requires a separate exact-index snapshot scan, unchanged reachable-history secret gate, path/mode/size review and clean staged whitespace checks. Their results and the reviewed index tree identity are retained in private acceptance evidence before commit. No private logs, keys, databases, backups or scanner payloads are eligible for publication.
+
+Evidence and next acceptance boundary
+Raw command outputs, fresh scan JSON, database metadata, exact image identities, preservation inventories and targeted results are under backend\logs\ci-acceptance-944df8baaea6. Existing resource identities/states were checked after the scans; all were preserved. One normal commit/push is intended after the publication checks. Only its single push-triggered CI run will be monitored; a failure will be captured and reported without speculative fixes or reruns. Hosted acceptance is pending at the time of this pre-publication record. Final run evidence is retained separately to avoid another push/run merely to update this document. No prune, release tags, deployment or Task 14.
