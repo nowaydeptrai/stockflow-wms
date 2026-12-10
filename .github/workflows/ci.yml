@@ -48,6 +48,7 @@ jobs:
           "$CI_TOOLS_DIR/actionlint" -color
           python3 ci/validate-policy.py
           python3 ci/verify-guards.py
+          python3 -m unittest discover -s ci -p test_audit_security.py
       - name: Redacted current and full reachable-history secret scan
         run: python3 ci/pipeline.py secrets
       - name: Java 21 build and full PostgreSQL Testcontainers regression
@@ -73,6 +74,8 @@ jobs:
         timeout-minutes: 6
         run: python3 ci/smoke.py
       - name: Dependency and container vulnerability gates
+        # Build-only findings also block; sanitized scope/error diagnostics appear
+        # in the always-run summary. Never upload raw scanner logs on failure.
         timeout-minutes: 12
         run: python3 ci/pipeline.py audit
       - name: Versioned release payloads and checksums

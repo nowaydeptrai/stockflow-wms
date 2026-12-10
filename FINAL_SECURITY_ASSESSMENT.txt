@@ -1,0 +1,92 @@
+Final targeted security remediation assessment
+2026-12-10, Asia/Saigon. Cost: 0 VND. Verdict: BLOCKED.
+
+Reviewed all 26 reference findings individually: 21 High and five Medium.
+See deployment/final-security-assessment.csv for each CVE, package, installed and
+patched version, physical/logical dependency path, exploit preconditions,
+upstream advisory URL, upstream range text and disposition.
+
+Evidence scope
+The preserved Task 13.9 frontend build scan is the per-CVE reference. The hosted
+failure only establishes counts; its exact image identities cannot be proven
+from the sanitized hosted summary. No fresh image scan or hosted acceptance is
+claimed. The prior isolated SBOM reproduction remains historical evidence.
+All 26 are npm bundled tooling under /usr/local/lib/node_modules/npm/node_modules.
+The application package-lock audit and preserved runtime scans were clean.
+Runtime safety today is not certified by historical scans. Build findings retain
+the same release gate, including unfixed High/Critical findings.
+
+Official upstream review
+Fetched and inspected all 26 exact upstream GitHub security advisories, HTTP 200.
+Saved HTML, URL/status and SHA-256 to ignored backend/logs/final-security-assessment.
+Compared affected/patched fields with scan descriptions. Some upstream fields
+are inconsistent: several tar advisories name <=7.5.22/23 alongside <8.0.0;
+140249/140250 include 8.0.0 in both affected and patched fields; minimatch 118764
+lists 10.2.6 while its description covers earlier releases. These ambiguities
+are retained in the ledger and do not justify downgrading/removing any finding.
+No exploit was executed. Reachability is conditional, not experimentally proven.
+
+Supported upgrade options
+Read-only registry checks reconfirm npm 12.2.3 declares tar ^7.5.22, glob ^13.0.6,
+minimatch ^10.2.5. Latest tar is 8.1.7, glob 15.0.3, minimatch 11.0.12, but these
+are outside npm's declared major ranges. Same-minor latest versions remain tar
+7.5.24, glob 13.0.7, minimatch 10.2.6. The last is still affected and the prior
+version-only counterfactual scan also retains both Medium findings.
+Tar must reach at least 8.0.2 for this set; glob at least 14.0.6; minimatch at
+least 11.0.8. These minimums are not a claim that those versions are fully clean.
+Latest pacote 22.0.2 still declares tar ^7.4.3. Latest cacache 21.0.2 accepts glob
+14 but does not remove npm's direct glob/minimatch or pacote's tar requirement.
+Node runtime engine compatibility alone is insufficient API compatibility.
+npm 12.2.3 also needs Node ^24.15.0 on the project's Node-24 line, so it is not a
+drop-in on the earlier reproduced 24.14.0 environment.
+No dependency lock, npm patch manifest or image digest was changed.
+
+Base images and unnecessary tools
+The production Dockerfile already isolates Node/npm to the build stage and
+copies only dist into pinned Nginx. Changing Alpine to Debian does not inherently
+remove npm's JavaScript dependencies. A different Node tag/digest must first
+prove a vendor-supported fixed dependency graph, then pass a full stage scan
+and frontend build verification. No such supported fixed graph was established.
+Node 26 also conflicts with the declared >=24 <25 application engine.
+The backend uses Temurin JDK plus the Maven wrapper, avoiding an extra Maven
+image installation. Migrator compilation is isolated. None of these stages is
+the source of this 26-finding reference set.
+npm ci and npm run build actively require npm. Deleting tar/glob/minimatch before
+installation risks breaking npm. Removing npm after installation/build would
+not undo the vulnerable archive processing already performed and cannot clear
+its scanned build exposure. Replacing npm with pnpm/yarn or restructuring stages
+requires a separately validated toolchain migration, lockfile/lifecycle review
+and scanning every actual dependency-install stage. No tool was removed merely
+to hide it from the scanner. No base-image migration was applied without proof.
+
+Pending sanitized diagnostics and fail-closed changes
+Reviewed audit_security.py, pipeline.py, summary.py, targeted tests, guards,
+workflow wiring and guide. Failure classification and unique scan output paths
+preserve raw evidence and prevent stale scanner reuse. Output uses selected
+metadata and bounded previews; gate evaluation uses the complete finding list.
+Raw command output stays in ignored local logs. Packaging requires PASS and a
+complete audit and still independently checks High/Critical and npm counts.
+The always-run summary exposes selected fields, not raw scanner stderr/titles.
+Metadata allowlisting is intended for trusted scanner output, not a general
+secret detector; arbitrary malicious scanner/report contents are outside that
+sanitization guarantee. Existing public secret scans remain necessary.
+Found and fixed an actual database-only evidence reuse gap: complete=true plus
+PASS alone did not prove the seven-component inventory. It now requires exactly
+all seven completed components and rejects unknown retained images/severities.
+Two new tests reproduce these fail-closed cases. Existing pending changes were
+preserved. No gate threshold, CVE suppression or compatible-patch guard changed.
+
+Verification
+28 audit unit tests PASS; all 16 existing guard checks PASS; workflow security/
+resource policy PASS; actionlint PASS; git diff --check PASS.
+Checks use isolated temporary fixtures, no Docker/application/database mutations.
+No frontend/backend regressions rerun because dependencies and application code
+were unchanged. No claim of dependency remediation or new clean scan is made.
+
+Disposition
+Fixable now: diagnostic/fail-closed validation gap, fixed and verified locally.
+CVE fixes applied: zero. All 21 High and five Medium remain OPEN, blocked by
+supported npm/toolchain dependencies or a separately validated migration.
+Medium findings remain recorded although policy blocks High/Critical.
+Original scans/SBOMs and existing data/environments were not changed. No prune,
+commit, push, deployment, hosted run, paid operation or Task 14 was performed.

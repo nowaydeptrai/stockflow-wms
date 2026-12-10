@@ -67,13 +67,14 @@ with tempfile.TemporaryDirectory(prefix='stockflow-ci-guards-') as directory:
     module.ROOT=ROOT
     module.BUNDLE=folder/'bundle';module.BUNDLE.mkdir()
     reports={'backend.json':{'scope':'representative subset','tests':13},'frontend.json':{},'secrets.json':{'findings':[]},
-             'images.json':{},'npm-audit.json':{'counts':{}},'container-audit.json':{'vulnerabilities':[]},'smoke.json':{}}
+             'images.json':{},'npm-audit.json':{'counts':{}},'container-audit.json':{'vulnerabilities':[],'complete':True},
+             'audit-status.json':{'status':'PASS'},'smoke.json':{}}
     for name,data in reports.items():(module.BUNDLE/name).write_text(json.dumps(data))
     try:module.package()
     except RuntimeError:require('subset_regression_cannot_release',True)
     else:require('subset_regression_cannot_release',False)
     (module.BUNDLE/'backend.json').write_text(json.dumps({'scope':'full regression including PostgreSQL Testcontainers','tests':441}))
-    (module.BUNDLE/'container-audit.json').write_text(json.dumps({'vulnerabilities':[{'severity':'CRITICAL'}]}))
+    (module.BUNDLE/'container-audit.json').write_text(json.dumps({'vulnerabilities':[{'severity':'CRITICAL'}],'complete':True}))
     try:module.package()
     except RuntimeError:require('critical_finding_cannot_release',True)
     else:require('critical_finding_cannot_release',False)

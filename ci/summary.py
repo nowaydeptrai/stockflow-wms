@@ -5,7 +5,7 @@ from pathlib import Path
 
 folder=Path(__file__).resolve().parent.parent/'backend/logs/phase137/pipeline/bundle'
 summary={}
-for name in ('backend','frontend','secrets','container-audit','npm-audit','smoke'):
+for name in ('backend','frontend','secrets','container-audit','npm-audit','audit-status','smoke'):
     path=folder/(name+'.json')
     if not path.is_file():summary[name]='not completed';continue
     data=json.loads(path.read_text())
@@ -14,6 +14,9 @@ for name in ('backend','frontend','secrets','container-audit','npm-audit','smoke
     elif name=='secrets':summary[name]={'findings':len(data.get('findings',[])),'historical_original_report':'unresolved'}
     elif name=='container-audit':summary[name]={s:sum(v['severity']==s for v in data.get('vulnerabilities',[])) for s in ('UNKNOWN','LOW','MEDIUM','HIGH','CRITICAL')}
     elif name=='npm-audit':summary[name]=data.get('counts',{})
+    elif name=='audit-status':summary[name]={k:data.get(k) for k in ('status','reason','component','blocked_components','counts','scans',
+        'blocking_findings_total','blocking_findings_preview','blocking_findings_preview_truncated',
+        'npm_blocking_packages_total','npm_blocking_packages_preview')}
     else:summary[name]={'passed_checks':sum(data.get('checks',{}).values())}
 text=json.dumps(summary,indent=2)
 print(text)

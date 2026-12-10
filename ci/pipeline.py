@@ -143,40 +143,17 @@ def images():
 
 
 def audit(only_database=False):
-    # npm fails on High/Critical; no automatic fixes or lockfile rewrites.
-    if not only_database:
-        p,duration=run(['npm.cmd' if os.name=='nt' else 'npm','audit','--json','--audit-level=high'],ROOT/'frontend',allowed=(0,1))
-        data=json.loads(p.stdout);write('npm-audit.json',{'seconds':duration,'counts':data.get('metadata',{}).get('vulnerabilities',{}),
-            'advisories':[{'package':name,'severity':v.get('severity'),'range':v.get('range')} for name,v in data.get('vulnerabilities',{}).items()]})
-        status=p.returncode
-    else:
-        counts=json.loads((BUNDLE/'npm-audit.json').read_text())['counts'];status=counts.get('high',0)+counts.get('critical',0)
-    metadata={} if only_database else json.loads((OUT/'images.json').read_text())
-    if only_database:
-        metadata['postgres']=json.loads((OUT/'images.json').read_text())['postgres']
-    elif (OUT/'build-stages.json').is_file():metadata.update(json.loads((OUT/'build-stages.json').read_text()))
-    results=[v for v in json.loads((BUNDLE/'container-audit.json').read_text())['vulnerabilities'] if v['image']!='postgres'] if only_database else []
-    for name,item in metadata.items():
-        path=OUT/('trivy-'+name+'.json')
-        result,seconds=run([tool('trivy'),'image','--scanners','vuln','--severity','UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL',
-            '--format','json','--output',path,'--timeout','10m',item['tag']],timeout=700)
-        scan=json.loads(path.read_text())
-        if not scan.get('Results'):raise RuntimeError('Empty vulnerability scan')
-        for target in scan['Results']:
-            for v in target.get('Vulnerabilities',[]):
-                results.append({'image':name,'scope':item.get('scope','runtime'),'type':target.get('Type'),'id':v['VulnerabilityID'],
-                    'package':v['PkgName'],'installed':v['InstalledVersion'],'fixed':v.get('FixedVersion'), 'severity':v['Severity']})
-        if name=='backend' and not any(r.get('Type') in ('jar','pom') for r in scan['Results']):
-            raise RuntimeError('Java dependency analysis missing')
-    write('container-audit.json',{'vulnerabilities':results,'gate':'All High/Critical, including unfixed; no blanket exceptions'})
-    if status or any(v['severity'] in ('HIGH','CRITICAL') for v in results):raise RuntimeError('Dependency/container security gate failed')
+    from audit_security import execute
+    execute(ROOT,OUT,BUNDLE,run,tool,write,only_database)
 
 
 def package():
     # Explicit release payloads only; never raw logs, source, images or secrets.
-    required=['backend.json','frontend.json','secrets.json','images.json','npm-audit.json','container-audit.json','smoke.json']
+    required=['backend.json','frontend.json','secrets.json','images.json','npm-audit.json','container-audit.json','audit-status.json','smoke.json']
     if any(not (BUNDLE/n).is_file() for n in required):raise RuntimeError('Incomplete validation evidence')
     reports={n:json.loads((BUNDLE/n).read_text()) for n in required}
+    if reports['audit-status.json'].get('status')!='PASS' or reports['container-audit.json'].get('complete') is not True:
+        raise RuntimeError('Incomplete, failed or blocked security audit prevents release assembly')
     if reports['backend.json'].get('scope')!='full regression including PostgreSQL Testcontainers' or reports['backend.json'].get('tests',0)<441:
         raise RuntimeError('Release assembly requires the full accepted backend regression gate')
     if reports['secrets.json'].get('findings') or any(v['severity'] in ('HIGH','CRITICAL') for v in reports['container-audit.json'].get('vulnerabilities',[])):
@@ -221,4 +198,6 @@ if __name__=='__main__':
         else:globals()[args.stage]()
         print(args.stage+': PASS')
     except Exception as error:
-        print(args.stage+': FAIL ('+type(error).__name__+'); see private local logs; no raw logs uploaded',file=sys.stderr);sys.exit(1)
+        reason=getattr(error,'safe_reason',type(error).__name__)
+        detail='sanitized audit diagnostics are in the job summary' if hasattr(error,'safe_reason') else 'see private local logs'
+        print(args.stage+': FAIL ('+reason+'); '+detail+'; no raw logs uploaded',file=sys.stderr);sys.exit(1)

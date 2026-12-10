@@ -1,5 +1,29 @@
 # GitHub Actions CI and controlled local delivery
 
+## Audit failure diagnostics
+
+The audit stage distinguishes `BLOCKED / vulnerability_findings` from scanner,
+network, timeout, malformed-report and missing-tool failures. Its allowlisted
+`audit-status.json` reports runtime/build scope, per-component severity counts and
+a bounded preview of blocking advisory metadata. The always-run summary displays
+this report even when release packaging/upload is skipped; raw logs remain private.
+All findings still feed the unchanged High/Critical gate, including unfixed and
+build-only findings. Preview truncation never truncates gate input.
+
+Release assembly requires both audit status `PASS` and a complete container audit.
+A database-only follow-up requires a complete prior audit and retains the prior
+build/dependency blockers. Scanner JSON files use unique names so failed reruns
+cannot reuse stale output or overwrite the earlier scanner report.
+
+Targeted checks: `python -m unittest discover -s ci -p test_audit_security.py`.
+See [the b6ba1b3 investigation](CI_AUDIT_INVESTIGATION.md): the hosted failure is a
+correct security block, not permission to waive the 21 High build-tool findings.
+The remaining 21 High and five Medium npm build-tool findings are documented in
+[the final assessment](FINAL_SECURITY_ASSESSMENT.txt) and
+[the individual CVE ledger](deployment/final-security-assessment.csv).
+All 28 targeted audit tests and 16 guard checks pass locally; this is not a hosted
+CI PASS or resolution of the vulnerability gate.
+
 Phase13.9 update: CI builds the patched PostgreSQL candidate once and uses that
 same image for the full447-test Testcontainers stage and Compose smoke. Container
 auditing now includes every runtime image and the actual cached Java compiler /
