@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -83,4 +84,4 @@ with tempfile.TemporaryDirectory(prefix='stockflow-ci-guards-') as directory:
     else:require('critical_finding_cannot_release',False)
 
 out=ROOT/'backend/logs/phase137';out.mkdir(parents=True,exist_ok=True)
-(out/'guard-result.json').write_text(json.dumps(checks,indent=2));print(json.dumps(checks,indent=2))
+(out/('guard-result-'+str(time.time_ns())+'.json')).write_text(json.dumps(checks,indent=2));print(json.dumps(checks,indent=2))

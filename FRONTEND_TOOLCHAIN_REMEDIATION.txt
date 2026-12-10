@@ -1,3 +1,12 @@
+Evidence preservation follow-up
+Guard verification now writes a uniquely named result instead of overwriting the
+historical guard-result.json. Its original bytes were restored and checksum
+verified; the new 17-check result is retained separately. All guard assertions
+remain unchanged. Hosted run 48595029409 passed the policy/audit/bootstrap checks
+and failed the unchanged backend regression step with a generic RuntimeError.
+It did not reach frontend or vulnerability scans; no hosted CI PASS is claimed.
+https://github.com/nowaydeptrai/stockflow-wms/actions/runs/48595029409
+
 Hosted publication follow-up
 The initial published commit 47cc3c0 reached hosted run 48594490445, which failed
 only the bootstrap traversal test's strict stderr assertion: GNU tar emitted a
