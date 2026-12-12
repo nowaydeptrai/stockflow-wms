@@ -9,6 +9,14 @@
 - README replaces historical checkpoint prose with project introduction, setup, architecture, features, security, testing, screenshot availability, limitations and proposed roadmap.
 - Historical commit/push restrictions are annotated with the owner's current bounded release-workflow authorization.
 
+## CI repair and verification boundary
+
+The unchanged retry of candidate `93e2667adaae0ccadb132eeb4b8cf901ed83ad37` (run 48948586309, attempt 2) passed all 447 backend tests, all frontend stages and secret scans. It then failed during image builds; smoke, vulnerability gates and packaging did not execute. The original Maven bootstrap fetch incident cleared without a Maven version change. Its precise HTTP/TLS cause is unavailable because raw Maven output was not published; a valid URL, official SHA-512 match and successful cold Linux bootstrap rule out a persistently invalid distribution or reproduced Linux incompatibility.
+
+Cold-image investigation reproduced Alpine's moving-index failure: `apk add nodejs=24.22.3-r0` cannot select the pinned package after the index advances to 24.24.0-r0. The repair installs the same original Alpine-signed 24.22.3-r0 APK through an exact HTTPS URL and architecture-specific SHA-256 pins, retaining normal APK signature verification. Both frontend Dockerfiles share the installer. x86-64 installation and tamper refusal were executed; aarch64 package bytes are pinned but ARM execution is not claimed. The Maven distribution now also enforces its verified SHA-256 without changing version 3.10.1. No dependencies, base-image pins, pnpm inputs or vulnerability gates are relaxed. Complete hosted verification remains required for the commit containing this repair; earlier passes do not certify later bytes.
+
+Publication remains blocked independently of technical CI by the [Local/Demo acceptance rule](LOCAL_DEMO_ACCEPTANCE_REGISTER.md#acceptance-rule): L04 requires actual ordinary Edge HTTPS login/refresh/read/logout/protected-route denial, L09 requires D09 residual security disposition, and L14 requires final scoped Task 13 owner acceptance. The additional v1 scope/usability/accessibility/artifact-manifest criteria also remain unaccepted. Existing policy provides no pre-release exception to those security and acceptance gates. The conditional instruction to publish does not supply their missing acceptance. This note is prepared for review and remains unpublished; no tag is created while these requirements are unmet.
+
 ## Required disclosures
 
 D09 remains OPEN: missing historical secret evidence cannot establish identity, exposure or historical safety. Approved demo DB/JWT/session mitigation and superseded-root removal do not close retained application-password, development/dormant/recovery uncertainty. No historical safety waiver is approved.

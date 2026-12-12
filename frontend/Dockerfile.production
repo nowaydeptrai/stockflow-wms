@@ -1,6 +1,7 @@
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS build
 # Alpine's signed Node 24 LTS package does not install npm, Yarn or Corepack.
-RUN apk upgrade --no-cache && apk add --no-cache nodejs=24.22.3-r0
+COPY docker/install-node.sh /opt/install-node.sh
+RUN apk upgrade --no-cache && sh /opt/install-node.sh
 COPY docker/install-pnpm.cjs docker/pnpm-toolchain.json /opt/pnpm-bootstrap/
 RUN node /opt/pnpm-bootstrap/install-pnpm.cjs /opt/pnpm
 ENV PATH="/opt/pnpm:${PATH}"

@@ -24,6 +24,7 @@ docker/**
 !docker/nginx.production.conf
 !docker/patch-npm.cjs
 !docker/npm-build-patches.json
+!docker/install-node.sh
 !docker/install-pnpm.cjs
 !docker/pnpm-toolchain.json
 
