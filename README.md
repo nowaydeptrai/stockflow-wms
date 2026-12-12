@@ -2,7 +2,7 @@
 
 StockFlow WMS is a warehouse management application for one company operating multiple warehouses. It combines an authenticated React workspace with a Spring Boot API and PostgreSQL to track purchasing, sales fulfillment, stock movements, valuation, stocktaking and reporting.
 
-**Release target: StockFlow WMS v1.0.0 ? Local/Demo Release.** This repository is a release candidate for attended, localhost demonstrations using synthetic, non-sensitive data on existing hardware. Task 13 acceptance remains **NO-GO**. It is not Production Ready or fully accepted Local/Demo Ready. Publication is conditional on the security and release gates; this version heading does not assert a published release.
+**Release target: StockFlow WMS v1.0.0 — Local/Demo Release.** This repository is a release candidate for attended, localhost demonstrations using synthetic, non-sensitive data on existing hardware. Task 13 acceptance remains **NO-GO**. It is not Production Ready or fully accepted Local/Demo Ready. Publication is conditional on the security and release gates; this version heading does not assert a published release.
 
 ## Features
 

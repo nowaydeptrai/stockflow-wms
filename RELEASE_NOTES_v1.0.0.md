@@ -1,4 +1,4 @@
-# StockFlow WMS v1.0.0 ? Local/Demo Release
+# StockFlow WMS v1.0.0 — Local/Demo Release
 
 **Unpublished release candidate. Publication BLOCKED by existing release/security gates; no pre-release exception is established.** Prepared 2026-12-12, Asia/Saigon. Not Production Ready or fully accepted Local/Demo Ready.
 
