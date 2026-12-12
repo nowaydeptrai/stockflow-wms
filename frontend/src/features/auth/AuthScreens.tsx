@@ -2,6 +2,7 @@ import { useState, useId, useRef, useEffect, type FormEvent } from 'react'
 import { Link, Navigate } from 'react-router'
 import { ApiError } from '../../shared/api/client'
 import { useAuth } from './auth-context'
+import { ModuleIcon } from '../../shared/ui/ModuleIcon'
 
 function message(error: unknown, action: 'login' | 'password' | 'logout') {
   if (error instanceof ApiError) {
@@ -18,6 +19,9 @@ export function SignIn() {
   const { session, state } = useAuth()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [passwordVisible, setPasswordVisible] = useState(false)
+  const passwordRef = useRef<HTMLInputElement>(null)
+  const passwordId = useId()
   if (state.status === 'authenticated') return <Navigate to="/workspace" replace />
   if (state.status === 'checking') return <p role="status">Checking your session…</p>
 
@@ -62,7 +66,17 @@ export function SignIn() {
     </div>}
     <form onSubmit={signIn}>
       <label>Username<input name="username" autoComplete="username" maxLength={80} required /></label>
-      <label>Password<input name="password" type="password" autoComplete="current-password" maxLength={256} required /></label>
+      <div className="login-password-field">
+        <label htmlFor={passwordId}>Password</label>
+        <div className="login-password-control">
+          <input ref={passwordRef} id={passwordId} name="password" type={passwordVisible ? 'text' : 'password'} autoComplete="current-password" maxLength={256} required />
+          <button type="button" className="login-password-toggle" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls={passwordId}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => { setPasswordVisible(visible => !visible); passwordRef.current?.focus({ preventScroll: true }) }}>
+            <ModuleIcon name={passwordVisible ? 'eye-off' : 'eye'} />
+          </button>
+        </div>
+      </div>
       {error && <p className="notice" role="alert">{error}</p>}
       <button disabled={busy || state.status === 'unsupported'}>{busy ? 'Working…' : 'Sign in'}</button>
     </form>

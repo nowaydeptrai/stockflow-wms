@@ -24,6 +24,8 @@ const paths: Record<string, string> = {
   roles: 'M12 2l9 4v6c0 5-9 10-9 10S3 17 3 12V6z M8 12l3 3 5-6',
   menu: 'M3 5h18 M3 12h18 M3 19h18',
   close: 'M5 5l14 14 M19 5L5 19',
+  eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  'eye-off': 'M3 3l18 18 M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a18 18 0 0 1-3 3.8 M6.2 6.2A18 18 0 0 0 2 12s3.5 7 10 7a12 12 0 0 0 5.8-1.8 M9.9 9.9a3 3 0 0 0 4.2 4.2',
 }
 
 export function ModuleIcon({ name }: { name: string }) {
