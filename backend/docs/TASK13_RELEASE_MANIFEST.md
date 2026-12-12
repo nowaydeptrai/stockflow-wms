@@ -1,3 +1,7 @@
+# Current candidate boundary — 2026-12-12
+
+The owner approved separate [Local/Demo](../../LOCAL_DEMO_ACCEPTANCE_REGISTER.md) and [Production](../../PRODUCTION_READINESS_BACKLOG.md) milestones. Current HEAD is `0674a00463bc68a52055360f1da27d372c3b897c`; the uncommitted closure candidate is identified separately by its exact current source/proposed Git-tree inventory in ignored `backend/logs/task13-owner-approved-decisions-20261212/candidate-manifest.json` (the byte-matching preceding verified candidate remains in `backend/logs/local-demo-ready-20261212/candidate-manifest.json`). It has not been committed, tagged, published, externally deployed or given new hosted CI acceptance. Existing runtime identities and historical archive/attestation gaps are preserved. v1.0.0 Local/Demo Ready is the target, not a released version or production-readiness claim. The manifest below remains historical.
+
 # Task 13 local release manifest - v0.13.0
 
 Prepared 2026-12-10 (Asia/Saigon). **UNPUBLISHED / RELEASE BLOCKED.** This is an

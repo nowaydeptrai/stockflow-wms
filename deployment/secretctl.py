@@ -150,6 +150,10 @@ def sql(command, environment, statement):
 def rotate(env_file, kind, folder):
     command, environment = validate(env_file)
     values = load_configuration(env_file)
+    if kind == 'tls' and not (Path(values['PROD_TLS_CA_FILE']).parent / 'ca.key').is_file():
+        # The file-trust demo keeps its encrypted issuer separate from runtime.
+        # Legacy three-day signing cannot use it; refuse BEFORE stopping ingress.
+        raise ValueError('Separate encrypted TLS issuer requires its reviewed renewal procedure; no service stopped')
     folder = protected_directory(folder)
     state = {'kind': kind, 'project': values['PROD_PROJECT_NAME'], 'status': 'prepared',
              'previous_paths': {key: value for key, value in values.items() if key.endswith('_FILE')}, 'applied_roles': []}

@@ -121,3 +121,6 @@ playwright-report/
 
 # Local development task specifications
 /[Tt]ask[0-9]*.md
+!/TASK13_CLOSURE_PLAN.md
+!/TASK13_CLOSURE_REPORT.md
+!/TASK13_REMAINING_BLOCKERS.md

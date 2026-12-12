@@ -1,3 +1,5 @@
+> Approved scope (2026-12-12): [Local/Demo acceptance](LOCAL_DEMO_ACCEPTANCE_REGISTER.md) is separate from [deferred production qualification](PRODUCTION_READINESS_BACKLOG.md). Follow the [attended procedure](docs/ATTENDED_DEMO_RUNBOOK.md). Fresh backup/monitor/watchdog verification passes; historical failures remain recorded. Archive retention now defaults to `preserve`, including legacy configurations; bounded archive deletion needs a separate explicit policy. Installed jobs are best effort, not unattended or availability guarantees. The owner is the designated attended operator and acknowledged the runbook; ordinary Edge acceptance remains pending. Earlier production-only gates and dates below are historical.
+
 # Monitoring and incident response
 
 Scope: Phase13.8 local production-style observability, using existing Spring Boot

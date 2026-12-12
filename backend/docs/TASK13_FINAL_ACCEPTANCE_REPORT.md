@@ -1,3 +1,7 @@
+# Current owner-approved acceptance boundary — 2026-12-12
+
+Current scope and gates are in the [Local/Demo register](../../LOCAL_DEMO_ACCEPTANCE_REGISTER.md), with production-only requirements [explicitly deferred and unverified](../../PRODUCTION_READINESS_BACKLOG.md). Scoped Task 13 remains NO-GO pending open local gates and owner acceptance; Task 14 is not authorized. The current [closure report](../../TASK13_CLOSURE_REPORT.md) records the remediated original CVEs, exact baseline hosted PASS, approved CA rollover/CurrentUser public trust and fresh backup/restore verification. Older CVE, CI, certificate/trust and resource-gate statements below are historical for their original candidate. Historical data loss, secret uncertainty and attestation gaps are not erased.
+
 # Task 13 final deployment acceptance
 
 Date: 2026-12-10 (Asia/Saigon). Proposed infrastructure release: **v0.13.0**.

@@ -1,5 +1,9 @@
 # StockFlow WMS
 
+**Target: v1.0.0 Local/Demo Ready, distinct from Production Ready. Scoped Task 13 acceptance and Task 14 entry remain NO-GO pending local gates and owner acceptance.**
+The owner approved localhost, controlled synthetic/non-sensitive demonstrations on existing hardware, no real warehouse reliance or SLA, and zero additional infrastructure spending. **Product limitation: dated-batch and perishable inventory operations are excluded from v1.0.0 Local/Demo; non-dated inventory demonstrations only.** Supplier/customer returns and audited posted-document reversal remain proposed Task 14 priorities, not implemented features. See the [Local/Demo register](LOCAL_DEMO_ACCEPTANCE_REGISTER.md), [deferred production register](PRODUCTION_READINESS_BACKLOG.md), [attended procedure](docs/ATTENDED_DEMO_RUNBOOK.md) and [v1 functional proposals](docs/V1_LOCAL_DEMO_ROADMAP.md). Deferred requirements are not completed; historical security, recovery and provenance disclosures remain.
+See [closure report](TASK13_CLOSURE_REPORT.md), [remaining blockers](TASK13_REMAINING_BLOCKERS.md) and [owner decision register](V1_RELEASE_DECISION_REGISTER.md). The exact baseline hosted CI passed 447 backend tests; the original 26 npm findings are remediated in the pnpm candidate. Older checkpoint paragraphs below retain historical context.
+
 See [published checkpoint status](CHECKPOINT_STATUS.md) for the current development
 recovery verdict, conditional accessibility scope, original-data loss and ten
 remaining image-provenance gaps. This checkpoint is not a release: public
@@ -26,9 +30,10 @@ substitute development `.env`, keys or volumes. See [deployment and renewal](PRO
 [release manifest](backend/docs/TASK13_RELEASE_MANIFEST.md) and
 [draft release notes](RELEASE_NOTES_v0.13.0.md).
 
-Outstanding gates include 21 High build-tool CVEs, five Medium findings, original
+The older 21 High/five Medium finding set is superseded by verified pnpm remediation.
+Outstanding gates include residual Medium/Low assessment and owner decisions, original
 historical-secret provenance, independent-host/offline-media/disk-encryption and
-operational scheduling evidence, remote CI and release approval. Existing Task 12
+operational scheduling evidence and release approval. Hosted baseline CI passed; changed closure work is not yet hosted. Existing Task 12
 application/frontend release records below remain historical.
 
 

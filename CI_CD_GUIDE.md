@@ -1,3 +1,5 @@
+> Approved scope (2026-12-12): [Local/Demo](LOCAL_DEMO_ACCEPTANCE_REGISTER.md) and [Production](PRODUCTION_READINESS_BACKLOG.md) have separate registers. Hosted run 48605814651 verifies only HEAD `0674a004`; new uncommitted closure/retention changes require their own candidate identity and affected checks. Operations/CA suites remain mandatory in CI; no security threshold is reduced. Current source secret checks do not resolve unavailable historical evidence. Commit/push/publication/hosted closure CI require separate approval; none is triggered by this documentation.
+
 # GitHub Actions CI and controlled local delivery
 
 ## Frontend toolchain remediation candidate
@@ -89,7 +91,7 @@ One standard `ubuntu-24.04` runner executes these stages once; no matrix:
    authentication, permissions and transactional integration. Docker availability
    is mandatory; zero/missing/skipped/failed tests are rejected. No external database
    URLs or owner credentials are provided. JDK/test heap usage is bounded.
-5. A single `npm ci`, TypeScript check, ESLint, Vitest, Vite production build and
+5. A single pinned `pnpm install --frozen-lockfile`, TypeScript check, ESLint, Vitest, Vite production build and
    selected Chromium tests. Chromium OS dependencies are installed on the runner.
    The seven selected cases cover sessions, workspace permissions, four economic
    posting recovery flows and stale-term recovery. The existing forced Edge restart

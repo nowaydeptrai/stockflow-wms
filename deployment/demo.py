@@ -37,6 +37,12 @@ def selected(config=CONFIG, runtime=True):
 
 
 def trust(values, state, path, install):
+    mode = state.get('trust_mode', 'current-user-root')
+    if mode == 'application-files':
+        # Owner selected file-scoped CA trust. Never touch either Windows store.
+        return
+    if mode != 'current-user-root':
+        raise ValueError('Unknown demo trust mode')
     if os.name != 'nt':
         if install:
             raise ValueError('Install the dedicated CA through the documented platform trust process first')
@@ -77,7 +83,8 @@ def operate(action, config=CONFIG):
     elif action == 'stop':
         run(command + ['stop', '--timeout', '60'], env=env)
         trust(values, state, path, False)
-        print('Demo stopped; data/secrets retained; demo-owned CA trust removed')
+        print('Demo stopped; data/secrets retained; ' + ('application CA trust files retained; Windows stores unchanged'
+              if state.get('trust_mode') == 'application-files' else 'demo-owned CA trust removed'))
     else:
         print(run(command + ['ps'], env=env).decode().strip())
         if state.get('initialized'):

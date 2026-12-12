@@ -1,3 +1,5 @@
+> Approved scope (2026-12-12): [Local/Demo](LOCAL_DEMO_ACCEPTANCE_REGISTER.md) requires usable encrypted backup and same-host restoration; independent-host/offline/separate-custody qualification is [DEFERRED / NOT VERIFIED for production](PRODUCTION_READINESS_BACKLOG.md). A fresh archive restored into a new retained quarantined DB with 47 business comparisons matching; no existing database was overwritten. Default job retention now preserves every archive, including legacy configs. Never run old retention/delete examples under the preserve-all instruction. Follow the [attended procedure](docs/ATTENDED_DEMO_RUNBOOK.md); no RPO/RTO guarantee is made. Earlier evidence remains historical.
+
 # Database backup and recovery
 
 Phase13.9 adds `deployment/backup_crypto.py` for signed, authenticated encrypted

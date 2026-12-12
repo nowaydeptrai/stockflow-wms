@@ -1,3 +1,14 @@
+# Current approved scope — 2026-12-12
+
+Separate [Local/Demo](LOCAL_DEMO_ACCEPTANCE_REGISTER.md) and [Production](PRODUCTION_READINESS_BACKLOG.md) registers now control acceptance. Production-only resource/scale/SLA gates are explicitly deferred, not verified. CurrentUser public CA installation, fresh encrypted backup and same-host restore passed; ordinary Edge acceptance, D09 disposition, updated candidate approval, hosted CI and final owner acceptance remain open. D09 inventory/planning is approved and prepared; D06A/D06B are individually conditionally accepted for Local/Demo only (review 2026-12-19, expiry 2027-01-11, no production acceptance or automatic extension). The owner is the designated attended operator and acknowledged the runbook. Task 14 is not authorized. D04 dated/perishable operations are explicitly excluded from v1.0.0 Local/Demo, not completed; D01-D03 remain proposed Task 14 priorities. Final [candidate review](docs/TASK13_FINAL_CANDIDATE_REVIEW.md) is prepared; D09/manual Edge, updated-tree approval, hosted CI and final acceptance remain pending. No push is authorized. Older statuses below are historical.
+
+# Current closure status
+
+See [Task 13 closure](TASK13_CLOSURE_REPORT.md). Hosted CI for `0674a00` passed;
+the original 26 findings are remediated in the pnpm candidate. The older checkpoint
+below is historical and its CVE/remote-CI statements are superseded. Physical
+recovery/custody, owner decisions and observed operations remain gates.
+
 # Published development checkpoint
 
 This checkpoint includes Task 13 infrastructure and CI, frontend UI improvements,

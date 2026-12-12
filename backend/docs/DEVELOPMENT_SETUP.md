@@ -100,17 +100,19 @@ In a second PowerShell terminal with Node 24 LTS:
 
 ```powershell
 Set-Location frontend
-npm ci
-npm run dev
+node docker/install-pnpm.cjs ../.temp/frontend-tools/pnpm
+$env:Path = "$(Resolve-Path ../.temp/frontend-tools/pnpm);$env:Path"
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
-Open https://localhost:5173. The local certificate is self-signed. Use local-only trust or the loopback test browser's explicit certificate override. Browser authentication is bound to this exact origin. For a production deployment configure BROWSER_AUTH_ORIGIN to the public HTTPS origin, terminate TLS at a trusted ingress, set HSTS there, forward /api to the backend and keep the backend inaccessible from the public network. Do not enable browser auth across origins.
+Open https://localhost:5173. The local certificate is self-signed. Use an explicitly approved local trust arrangement with certificate verification enabled. The controlled demo at https://localhost:18443 uses its separately verified CA; development test fixtures or API checks cannot establish ordinary Edge demo acceptance. Do not bypass certificate warnings for acceptance. Browser authentication is bound to this exact origin. For a production deployment configure BROWSER_AUTH_ORIGIN to the public HTTPS origin, terminate TLS at a trusted ingress, set HSTS there, forward /api to the backend and keep the backend inaccessible from the public network. Do not enable browser auth across origins.
 
-Verify frontend source with npm run typecheck, npm run lint, npm test, npm run build, and npm run test:e2e. Playwright uses the installed Edge channel. For live verification, configure STOCKFLOW_TEST_USERNAME and STOCKFLOW_TEST_PASSWORD in the terminal from your local credential provider and run npm run test:e2e -- --grep "live login" from frontend while the backend serves the updated source and port 5173 is free. The fresh browser context creates and revokes its own verification family. Trace, video and screenshots are disabled for credential-bearing tests.
+Verify frontend source with pnpm run typecheck, pnpm run lint, pnpm test, pnpm run build, and pnpm run test:e2e. Playwright uses the installed Edge channel. For live verification, configure STOCKFLOW_TEST_USERNAME and STOCKFLOW_TEST_PASSWORD in the terminal from your local credential provider and run pnpm run test:e2e -- --grep "live login" from frontend while the backend serves the updated source and port 5173 is free. The fresh browser context creates and revokes its own verification family. Trace, video and screenshots are disabled for credential-bearing tests.
 
 ## Final frontend release-candidate verification
 
-Use Node 24 with installed Edge, Docker and the existing JDK/key setup. From the repository root, after `npm run build` in frontend:
+Use Node 24 with installed Edge, Docker and the existing JDK/key setup. From the repository root, after `pnpm run build` in frontend:
 
 ```powershell
 ./frontend/scripts/verify-release-integrations.ps1
@@ -118,4 +120,4 @@ Use Node 24 with installed Edge, Docker and the existing JDK/key setup. From the
 
 This runs nine authenticated production-build journeys on disposable PostgreSQL V42, backend 18083 and HTTPS 5175, generates credentials in process, revokes verification sessions and removes resources. Keep those ports free. It does not mutate the persistent database. Do not run heavy compilation alongside controlled performance sampling. The 47-fingerprint read-only checker is `frontend/scripts/verify-reports-preservation.ps1`; retain its accepted audit exclusion and baseline. Do not repeat the owner's already-revoked persistent report verification.
 
-For production preview on the accepted local origin, use `npm run preview -- --host localhost --port 5173` from frontend, with the existing backend on 8080 and 5173 free. For deterministic production Edge regression use the direct Node command and environment switches in the final acceptance report. Trusted public TLS, HSTS, secrets, network isolation, backup/restore, monitoring and load acceptance belong to separately approved Task 13; the candidate does not configure them.
+For production preview on the accepted local origin, use `pnpm run preview -- --host localhost --port 5173` from frontend, with the existing backend on 8080 and 5173 free. For deterministic production Edge regression use the direct Node command and environment switches in the final acceptance report. Trusted public TLS, HSTS, secrets, network isolation, backup/restore, monitoring and load acceptance belong to separately approved Task 13; the candidate does not configure them.

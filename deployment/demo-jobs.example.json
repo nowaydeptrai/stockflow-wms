@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "env_file": "<absolute dedicated demo env file>",
+  "container": "<exact 64-character demo postgres container ID>",
+  "database": "stockflow",
+  "state": "<new protected external job-state directory>",
+  "work": "<new protected external plaintext scratch directory>",
+  "encrypted": "<new protected external encrypted-generation directory>",
+  "certificate": "<existing recovery certificate file>",
+  "certificate_sha256": "<independently verified certificate SHA-256>",
+  "key": "<existing encrypted recovery private-key file>",
+  "password_file": "<existing passphrase file in separate protected directory>",
+  "keep": 7,
+  "retention_mode": "preserve",
+  "backup_max_age_hours": 24,
+  "tls_warning_hours": 48
+}

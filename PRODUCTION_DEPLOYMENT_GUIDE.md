@@ -1,3 +1,7 @@
+> Approved scope (2026-12-12): [Local/Demo Ready](LOCAL_DEMO_ACCEPTANCE_REGISTER.md) is not [Production Ready](PRODUCTION_READINESS_BACKLOG.md). The exact verified public demo CA is now installed in CurrentUser Root under explicit owner approval; LocalMachine/unrelated roots are unchanged. The launcher remains file-scoped and ordinary Edge UI acceptance is pending because browser/native automation is unavailable. CA expiry is 2027-12-12 and leaf expiry 2027-03-12 (UTC+7). See the [reversible trust procedure](docs/DEMO_CA_TRUST_PROCEDURE.md). Older trust statements/dates below are historical. Do not use the adjacent unencrypted-issuer signer with the separate encrypted issuer. No production or external deployment is authorized.
+
+> Current closure update (2026-12-12): see [Task 13 closure](TASK13_CLOSURE_REPORT.md) and [remaining blockers](TASK13_REMAINING_BLOCKERS.md). The original npm CVEs and missing-baseline-CI statements below are historical. New demo leaf renewal and current-user job verification are scoped results; independent recovery/custody and owner decisions remain open.
+
 # Deployment guide — production controls through Phase 13.9
 
 ## Phase 13.11 final local acceptance and safe TLS renewal
@@ -509,10 +513,10 @@ python frontend/scripts/verify-frontend-image.py
 Browser verification requires an existing Node 24 executable, installed Edge and
 the frontend's existing lockfile dependencies. Set Node 24 on PATH or pass its
 path with `--node`; the verifier rejects other majors before creating resources.
-If preparing a fresh checkout, install frontend test dependencies with `npm ci`
+If preparing a fresh checkout, bootstrap the pinned pnpm distribution as described in frontend/README.md, then install with `pnpm install --frozen-lockfile`
 under Node 24. This phase reused existing local dependencies and never rebuilt or
 overwrote the owner's accepted `frontend/dist` artifact. Image construction itself
-uses Node 24.23.0/npm ci inside the pinned build stage, independent of host Node.
+uses signed Alpine Node 24.22.3-r0 and checksum-pinned pnpm 12.28.0 with a frozen lockfile; npm is not installed in the active builder.
 
 The runtime contains Nginx and built assets, with no Node/npm/development server.
 The image defaults to `nginx -g 'daemon off;'`, has a static `/healthz` probe and
@@ -575,7 +579,7 @@ current vulnerability-database clearance is implied.
 For a deliberate Node/Nginx update, inspect official image registry metadata,
 review architecture/version/digests, update only approved pins, repeat the relevant
 build/static/browser checks and record new image identities. The locked npm cache
-holds downloads only; `npm ci` still verifies/install-resolves the unchanged lockfile.
+holds downloads only; `pnpm install --frozen-lockfile` verifies the active pnpm lockfile.
 Use `--no-cache-filter build` when independent compilation is justified. Runtime
 manifest/configuration digests identify equivalent images even when OCI index
 attestations differ. See the implementation report for measured Phase 13.2 results.
