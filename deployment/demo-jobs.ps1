@@ -4,7 +4,7 @@ No account password, key, elevation, Docker startup or unrelated task operation.
 }#>
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Install','Inspect','Disable','Uninstall')][string]$Mode = 'Plan',
+    [ValidateSet('Plan','Install','Inspect','Silence','Disable','Uninstall')][string]$Mode = 'Plan',
     [string]$Config,
     [string]$Verification,
     [string]$Python = (Get-Command python -ErrorAction Stop).Source
@@ -16,16 +16,83 @@ $operator = (& whoami).Trim()
 $operatorSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $root = Split-Path -Parent $PSScriptRoot
 $scriptPath = Join-Path $PSScriptRoot 'operations_jobs.py'
+$windowlessPath = Join-Path $PSScriptRoot 'windowless_jobs.py'
+$pythonPath = (Resolve-Path -LiteralPath $Python).Path
+$pythonwPath = Join-Path (Split-Path -Parent $pythonPath) 'pythonw.exe'
+$jobActions = @{'Demo Backup'='backup';'Demo Monitor'='monitor';'Demo Watchdog'='watchdog'}
+
+function Assert-WindowlessRuntime {
+    if (-not (Test-Path -LiteralPath $pythonwPath) -or -not (Test-Path -LiteralPath $windowlessPath)) {
+        throw 'Existing GUI Python runtime and windowless entry point required'
+    }
+    $pe = [IO.File]::ReadAllBytes($pythonwPath)
+    if ($pe.Length -lt 64) { throw 'Invalid GUI Python executable' }
+    $offset = [BitConverter]::ToInt32($pe,0x3c)
+    if ($offset -lt 0 -or $offset+94 -gt $pe.Length -or
+        [BitConverter]::ToUInt32($pe,$offset) -ne 0x00004550 -or
+        [BitConverter]::ToUInt16($pe,$offset+24+68) -ne 2) {
+        throw 'pythonw must be a Windows GUI-subsystem executable'
+    }
+}
 
 function Assert-OwnedTask($Task) {
     $principalSid = ([System.Security.Principal.NTAccount]::new($Task.Principal.UserId)).Translate([System.Security.Principal.SecurityIdentifier]).Value
     if ($Task.TaskPath -ne $taskPath -or $names -notcontains $Task.TaskName -or
         $Task.Description -ne 'StockFlow Task13 synthetic demo operations v1' -or
         $Task.Actions.Count -ne 1 -or $Task.Actions[0].WorkingDirectory -ne $root -or
-        $principalSid -ne $operatorSid -or $Task.Actions[0].Execute -ne $Python -or
-        $Task.Actions[0].Arguments -notlike ('*' + $scriptPath + '*')) {
+        $principalSid -ne $operatorSid -or $Task.Principal.RunLevel -ne 'Limited' -or
+        $Task.Principal.LogonType -ne 'Interactive' -or $Task.Actions.Count -ne 1) {
         throw 'Task identity mismatch; no change made'
     }
+    $action = $Task.Actions[0]
+    $entry = if ($action.Execute -ieq $pythonPath) { $scriptPath }
+             elseif ($action.Execute -ieq $pythonwPath) { $windowlessPath }
+             else { throw 'Unexpected task executable' }
+    $pattern = '^"' + [regex]::Escape($entry) + '" ' + $jobActions[$Task.TaskName] + ' --config "([^\"]+)"$'
+    if (-not [regex]::IsMatch($action.Arguments,$pattern)) { throw 'Exact task arguments mismatch' }
+}
+
+if ($Mode -eq 'Silence') {
+    Assert-WindowlessRuntime
+    # Validate all targets before changing any; update only Actions through COM.
+    $owned = @($names | ForEach-Object { $t=Get-ScheduledTask -TaskPath $taskPath -TaskName $_; Assert-OwnedTask $t; $t })
+    $service=New-Object -ComObject 'Schedule.Service';$service.Connect();$folder=$service.GetFolder($taskPath.TrimEnd('\'))
+    $changes=@()
+    function Stable-Definition($text) {
+        $xml=[xml]$text
+        foreach($query in @("/*[local-name()='Task']/*[local-name()='Actions']",
+                           "/*[local-name()='Task']/*[local-name()='RegistrationInfo']/*[local-name()='SecurityDescriptor']")) {
+            $node=$xml.SelectSingleNode($query);if($node){[void]$node.ParentNode.RemoveChild($node)}
+        }
+        return $xml.OuterXml
+    }
+    try {
+        foreach($task in $owned) {
+            $registered=$folder.GetTask($task.TaskName);$original=$registered.Xml;$sddl=$registered.GetSecurityDescriptor(7)
+            $definition=$registered.Definition;$action=$definition.Actions.Item(1)
+            if ($action.Path -ieq $pythonwPath) { continue }
+            $argsPattern='^"'+[regex]::Escape($scriptPath)+'" '+$jobActions[$task.TaskName]+' --config "([^\"]+)"$'
+            $match=[regex]::Match($action.Arguments,$argsPattern)
+            if (-not $match.Success) { throw 'Task changed since review' }
+            $privateConfig=$match.Groups[1].Value
+            if (-not (Test-Path -LiteralPath $privateConfig)) { throw 'Existing job configuration missing' }
+            $action.Path=$pythonwPath
+            $action.Arguments='"'+$windowlessPath+'" '+$jobActions[$task.TaskName]+' --config "'+$privateConfig+'"'
+            [void]$folder.RegisterTaskDefinition($task.TaskName,$definition,4,$null,$null,3,$sddl)
+            $changes+=@{Name=$task.TaskName;Xml=$original;Sddl=$sddl}
+            $after=$folder.GetTask($task.TaskName)
+            if ((Stable-Definition $original) -cne (Stable-Definition $after.Xml) -or $after.GetSecurityDescriptor(7) -cne $sddl) {
+                throw 'Non-action task definition or permissions changed'
+            }
+            $actual=$after.Definition.Actions.Item(1)
+            if ($actual.Path -ine $pythonwPath -or $actual.Arguments -cne $action.Arguments) { throw 'Windowless action mismatch' }
+        }
+    } catch {
+        foreach($prior in $changes) { [void]$folder.RegisterTask($prior.Name,$prior.Xml,4,$null,$null,3,$prior.Sddl) }
+        throw
+    }
+    Write-Output 'PASS: exact owned tasks use pythonw and no-console children; schedules/security retained'
+    return
 }
 
 if ($Mode -in @('Inspect','Disable','Uninstall')) {
@@ -35,7 +102,7 @@ if ($Mode -in @('Inspect','Disable','Uninstall')) {
         Assert-OwnedTask $task
         if ($Mode -eq 'Inspect') {
             $info = $task | Get-ScheduledTaskInfo
-            [pscustomobject]@{Name=$name;State=$task.State;LastRun=$info.LastRunTime;Result=$info.LastTaskResult;NextRun=$info.NextRunTime}
+            [pscustomobject]@{Name=$name;State=$task.State;LastRun=$info.LastRunTime;Result=$info.LastTaskResult;NextRun=$info.NextRunTime;Windowless=($task.Actions[0].Execute -ieq $pythonwPath)}
         } elseif ($Mode -eq 'Disable') {
             $task | Disable-ScheduledTask | Out-Null
         } else {
@@ -52,7 +119,7 @@ if (-not $Config -or $Config.Contains('"') -or $Python.Contains('"')) {
     throw 'Explicit private configuration path required'
 }
 $configPath = (Resolve-Path -LiteralPath $Config).Path
-$pythonPath = (Resolve-Path -LiteralPath $Python).Path
+Assert-WindowlessRuntime
 if ($Mode -eq 'Install') {
     if (-not $Verification) { throw 'Actual local integration acceptance evidence required' }
     $proof = Get-Content -LiteralPath $Verification -Raw | ConvertFrom-Json
@@ -78,8 +145,8 @@ foreach ($definition in $definitions) {
     }
 }
 foreach ($definition in $definitions) {
-    $action = New-ScheduledTaskAction -Execute $pythonPath -WorkingDirectory $root `
-        -Argument ('"' + $scriptPath + '" ' + $definition.Action + ' --config "' + $configPath + '"')
+    $action = New-ScheduledTaskAction -Execute $pythonwPath -WorkingDirectory $root `
+        -Argument ('"' + $windowlessPath + '" ' + $definition.Action + ' --config "' + $configPath + '"')
     $task = New-ScheduledTask -Action $action -Trigger $definition.Trigger -Principal $principal `
         -Settings $settings -Description 'StockFlow Task13 synthetic demo operations v1'
     if ($Mode -eq 'Install') {

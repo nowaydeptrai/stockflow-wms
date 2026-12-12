@@ -2,6 +2,13 @@
 
 # Monitoring and incident response
 
+The three owned demo jobs now run genuinely windowlessly through existing
+`pythonw.exe` and a wrapper that forces `CREATE_NO_WINDOW` for child processes.
+Schedules, security, logs and synchronous exit 0/2 reporting are retained. All
+three actual scheduler runs passed with no new visible terminals observed; see
+[windowless execution and verification](docs/WINDOWLESS_DEMO_JOBS.md). D09 remains
+paused; this operational fix changes no acceptance decision or credential.
+
 Scope: Phase13.8 local production-style observability, using existing Spring Boot
 Actuator/Micrometer, Nginx, Docker and Python. No exporter dependency, hosted
 monitoring account, Prometheus/Grafana instance, socket sidecar or paid service is

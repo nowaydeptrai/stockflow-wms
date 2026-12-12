@@ -37,6 +37,7 @@ with tempfile.TemporaryDirectory(prefix='stockflow-ci-guards-') as directory:
                      ('legacy_npm_install',original.replace('"$CI_TOOLS_DIR/pnpm/pnpm" install --frozen-lockfile','npm ci')),
                      ('closure_operations_tests_omitted',original.replace('python3 -m unittest discover -s deployment -p test_operations_jobs.py','')),
                      ('closure_ca_tests_omitted',original.replace('python3 -m unittest discover -s deployment -p test_demo_ca.py','')),
+                     ('windowless_tests_omitted',original.replace('python3 -m unittest discover -s deployment -p test_windowless_jobs.py','')),
                      ('unbounded_timeout',original.replace('timeout-minutes:','unbounded:'))]:
         workflow.write_text(bad);require(name+'_refused',policy()!=0)
     workflow.write_text(original)

@@ -21,7 +21,7 @@ assert json.loads((root/'frontend/package.json').read_text())['packageManager']=
 assert ci.count('ci/pipeline.py backend')==ci.count('ci/pipeline.py frontend')==1
 assert 'retention-days: 3' in ci and 'include-hidden-files: false' in ci
 assert 'github.event.repository.visibility' in ci
-for suite in ('test_operations_jobs.py','test_demo_ca.py'):
+for suite in ('test_operations_jobs.py','test_demo_ca.py','test_windowless_jobs.py'):
     assert 'python3 -m unittest discover -s deployment -p '+suite in ci
 assert 'environment: local-delivery-review' in (root/'.github/workflows/release-review.yml').read_text()
 print('Workflow security/resource policy: PASS')
