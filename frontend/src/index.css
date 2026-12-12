@@ -46,6 +46,13 @@ input, button {
   font: inherit;
 }
 input { width: 100%; color: inherit; background: #fff; }
+.login-password-field { display:grid; gap:8px; }
+.login-password-control { position:relative; }
+.login-password-control input { padding-right:52px; }
+.login-password-control input::-ms-reveal { display:none; }
+.login-password-toggle { position:absolute; right:1px; top:1px; bottom:1px; display:flex; align-items:center; justify-content:center; width:44px; min-height:0; padding:0; border:0; background:transparent; color:var(--steel, #4b5055); }
+.login-password-toggle:hover { background:var(--warehouse-gray, #f1f2f3); }
+.login-password-toggle:focus-visible { outline-offset:-4px; }
 button { background: #25282b; color: #fff; cursor: pointer; font-weight: 600; }
 button:disabled { opacity: .65; cursor: default; }
 .secondary { background: #d9be98; color: #25282b; }
