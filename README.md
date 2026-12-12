@@ -36,7 +36,7 @@ See [backend architecture/security](backend/docs/SECURITY_ARCHITECTURE.md), [fro
 
 ## Development setup
 
-Prerequisites: JDK 21, Node 24 (verified baseline 24.22.3), Python 3, Docker with Compose, PowerShell and OpenSSL. Use a fresh development environment; do not initialize or overwrite a preserved database. Existing development credentials require separate assessment before reuse under the [D09 restrictions](docs/D09_DEMO_REMEDIATION_REPORT.md).
+Prerequisites: JDK 21, Node 24 (pinned security baseline 24.24.0), Python 3, Docker with Compose, PowerShell and OpenSSL. Use a fresh development environment; do not initialize or overwrite a preserved database. Existing development credentials require separate assessment before reuse under the [D09 restrictions](docs/D09_DEMO_REMEDIATION_REPORT.md).
 
 1. Clone the repository and enter its root directory.
 2. Copy `.env.example` to the ignored `.env` only if absent. Set your own local database password privately. Changing this file does not change a role password in an initialized PostgreSQL volume.

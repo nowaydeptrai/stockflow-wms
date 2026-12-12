@@ -2,7 +2,7 @@
 
 The private v0.12.0-rc.1 candidate provides the complete Task 12 operational workspace. Spring Boot owns permissions, warehouse scope, authoritative metrics and business rules. See the [final acceptance report](docs/TASK12_FINAL_ACCEPTANCE_REPORT.md) and [release manifest](docs/TASK12_RELEASE_MANIFEST.md) for verification, local artifacts and launch restrictions.
 
-Use Node 24 LTS (verified with 24.22.3). From this directory, bootstrap the pinned
+Use Node 24 LTS (pinned to 24.24.0). From this directory, bootstrap the pinned
 pnpm distribution once into a new local directory, then start the frontend:
 
 ```powershell

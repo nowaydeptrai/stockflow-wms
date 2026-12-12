@@ -17,6 +17,10 @@ Cold-image investigation reproduced Alpine's moving-index failure: `apk add node
 
 Publication remains blocked independently of technical CI by the [Local/Demo acceptance rule](LOCAL_DEMO_ACCEPTANCE_REGISTER.md#acceptance-rule): L04 requires actual ordinary Edge HTTPS login/refresh/read/logout/protected-route denial, L09 requires D09 residual security disposition, and L14 requires final scoped Task 13 owner acceptance. The additional v1 scope/usability/accessibility/artifact-manifest criteria also remain unaccepted. Existing policy provides no pre-release exception to those security and acceptance gates. The conditional instruction to publish does not supply their missing acceptance. This note is prepared for review and remains unpublished; no tag is created while these requirements are unmet.
 
+## Authorized Node 24 security update
+
+The owner explicitly authorized the Node patch upgrade on 2026-12-12 after candidate `bac1d4e983a4b07cf0f1a145b472fd5e6aad2180` passed 447 hosted backend tests, frontend checks, seven image builds and 10 trusted HTTPS smoke checks but was correctly blocked by four High Node findings. Node is now pinned to **24.24.0** in CI and **24.24.0-r0** in the shared signed-APK installer. Earlier text preserving Node 24.22.3 describes the prior repair boundary and is superseded only for this authorized patch upgrade. Maven, pnpm, application lockfiles, base-image digests and all security gates remain unchanged. See [official sources, checksums and acceptance path](docs/NODE24_SECURITY_REMEDIATION.md). This update requires its own complete exact-commit hosted verification; no prior run is reused as an exact-commit pass.
+
 ## Required disclosures
 
 D09 remains OPEN: missing historical secret evidence cannot establish identity, exposure or historical safety. Approved demo DB/JWT/session mitigation and superseded-root removal do not close retained application-password, development/dormant/recovery uncertainty. No historical safety waiver is approved.

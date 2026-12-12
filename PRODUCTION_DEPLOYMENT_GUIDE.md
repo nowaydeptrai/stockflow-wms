@@ -516,7 +516,7 @@ path with `--node`; the verifier rejects other majors before creating resources.
 If preparing a fresh checkout, bootstrap the pinned pnpm distribution as described in frontend/README.md, then install with `pnpm install --frozen-lockfile`
 under Node 24. This phase reused existing local dependencies and never rebuilt or
 overwrote the owner's accepted `frontend/dist` artifact. Image construction itself
-uses signed Alpine Node 24.22.3-r0 and checksum-pinned pnpm 12.28.0 with a frozen lockfile; npm is not installed in the active builder.
+uses signed Alpine Node 24.24.0-r0 and checksum-pinned pnpm 12.28.0 with a frozen lockfile; npm is not installed in the active builder.
 
 The runtime contains Nginx and built assets, with no Node/npm/development server.
 The image defaults to `nginx -g 'daemon off;'`, has a static `/healthz` probe and
