@@ -23,6 +23,8 @@ The verification-only Windows Node executable is checked against official [SHASU
 
 A cold frontend builder must execute the signed 24.24.0-r0 installation and frozen pnpm graph. Affected verification includes checksum-tamper rejection, frontend type/lint/unit/production build/browser stages on Node 24.24.0, policy/actionlint/guards and all seven image scans. The four named High findings must be absent, and all applicable High/Critical findings continue to block, including build-only and unfixed findings. Complete exact-commit hosted backend/frontend/image/smoke/audit/packaging gates remain required. Local results are supporting evidence only.
 
+CI explicitly labels its candidate artifact manifest `v1.0.0` instead of inheriting the historical `v0.13.0-rc` fallback. This identifies intended project release payloads; it creates no Git tag, publication or readiness acceptance. Application package versions remain unchanged.
+
 The pinned pnpm 12.28.0 distribution and source inventory remain unchanged. D06A (CVE-2023-49092, rsa 0.9.10) and D06B (CVE-2025-47736, parser 0.13.0) are not suppressed or newly accepted. Their Local/Demo controls, review 2026-12-19, expiry 2027-01-11 and reopening conditions remain explicit. Recheck applicability to this changed toolchain during final security review; do not automatically extend an acceptance or claim these findings disappeared. Builders receive no owner/production secrets; inputs remain frozen/integrity pinned and complete scanning is required.
 
 ## Shortest legitimate path after technical CI passes

@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 45
     env:
       CI: 'true'
+      CI_RELEASE_VERSION: 'v1.0.0'
       MAVEN_OPTS: -Xmx1024m
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
