@@ -1,6 +1,6 @@
 # Task 10 release manifest
 
-StockFlow WMS v0.10.0 is based on v0.9.0 commit `PRIVATE-RELEASE-LEDGER`. The full clean verification passed 408 tests with zero failures, errors, or skips. Authenticated run P104-F623EE63FC58 and all 19 Newman requests passed. The tested artifact is byte-identical to the Phase 10.3 JAR and to the Phase 104 running loopback copy. [Build evidence](../logs/task10-phase104-clean-verify.log) · [Authenticated evidence](../logs/task10-phase104-P104-F623EE63FC58.log)
+StockFlow WMS v0.10.0 is based on v0.9.0 commit `PRIVATE-RELEASE-LEDGER`. The full clean verification passed 408 tests with zero failures, errors, or skips. Authenticated run P104-F623EE63FC58 and all 19 Newman requests passed. The tested artifact is byte-identical to the Phase 10.3 JAR and to the Phase 104 running loopback copy. Build evidence (private evidence: `backend/logs/task10-phase104-clean-verify.log`) · Authenticated evidence (private evidence: `backend/logs/task10-phase104-P104-F623EE63FC58.log`)
 
 | Item | Value |
 | --- | --- |

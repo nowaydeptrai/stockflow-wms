@@ -4,7 +4,7 @@
 
 The final clean verification ran the measured MockMvc requests against isolated PostgreSQL 16.16. The posting fixture starts with 100 on-hand units in one valued product pool and uses one source and one destination location in the same warehouse. Posting samples use pre-approved documents, with setup outside timing. The reconciliation document has 20 lines and 40 movements. Each page returns 20 movements and includes the full reconciliation. Contention pairs an adjustment with a Purchasing receipt for the same warehouse, product and balance.
 
-Serial timings include bearer handling, application and database work, and response serialization and parsing. The contention timing covers both requests and includes the PostgreSQL wait-observation harness and commit. P95 uses the nearest-rank sample. These are local measurements without a network round trip. They establish neither production throughput nor a service-level target. [Final build and measurements](../logs/task9-phase99-clean-verify.log)
+Serial timings include bearer handling, application and database work, and response serialization and parsing. The contention timing covers both requests and includes the PostgreSQL wait-observation harness and commit. P95 uses the nearest-rank sample. These are local measurements without a network round trip. They establish neither production throughput nor a service-level target. Final build and measurements (private evidence: `backend/logs/task9-phase99-clean-verify.log`)
 
 | Scenario | Warmups | Samples | Median ms | P95 ms |
 | --- | ---: | ---: | ---: | ---: |
@@ -26,4 +26,4 @@ Serial timings include bearer handling, application and database work, and respo
 | Deep full evidence query | Document-reference index `uq_stock_movements_2` | 1,200 | — | 3.913 |
 | Deep cursor page | Limit with one lookahead row | 21 | — | 0.041 |
 
-The plan and timing evidence supports retaining the existing schema and indexes for this release. [Plan assertions and output](../logs/task9-phase99-clean-verify.log)
+The plan and timing evidence supports retaining the existing schema and indexes for this release. Plan assertions and output (private evidence: `backend/logs/task9-phase99-clean-verify.log`)

@@ -49,6 +49,8 @@ jobs:
           "$CI_TOOLS_DIR/actionlint" -color
           python3 ci/validate-policy.py
           python3 ci/verify-guards.py
+          python3 ci/check-doc-links.py
+          python3 -m unittest discover -s ci -p test_doc_links.py
           python3 -m unittest discover -s ci -p test_audit_security.py
           python3 -m unittest discover -s ci -p test_frontend_toolchain.py
           python3 -m unittest discover -s ci -p test_backend_diagnostics.py

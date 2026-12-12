@@ -1,6 +1,6 @@
 # Current candidate boundary — 2026-12-12
 
-The owner approved separate [Local/Demo](../../LOCAL_DEMO_ACCEPTANCE_REGISTER.md) and [Production](../../PRODUCTION_READINESS_BACKLOG.md) milestones. Current HEAD is `0674a00463bc68a52055360f1da27d372c3b897c`; the uncommitted closure candidate is identified separately by its exact current source/proposed Git-tree inventory in ignored `backend/logs/task13-owner-approved-decisions-20261212/candidate-manifest.json` (the byte-matching preceding verified candidate remains in `backend/logs/local-demo-ready-20261212/candidate-manifest.json`). It has not been committed, tagged, published, externally deployed or given new hosted CI acceptance. Existing runtime identities and historical archive/attestation gaps are preserved. v1.0.0 Local/Demo Ready is the target, not a released version or production-readiness claim. The manifest below remains historical.
+The owner approved separate [Local/Demo](../../docs/release/LOCAL_DEMO_ACCEPTANCE_REGISTER.md) and [Production](../../docs/release/PRODUCTION_READINESS_BACKLOG.md) milestones. Current HEAD is `0674a00463bc68a52055360f1da27d372c3b897c`; the uncommitted closure candidate is identified separately by its exact current source/proposed Git-tree inventory in ignored `backend/logs/task13-owner-approved-decisions-20261212/candidate-manifest.json` (the byte-matching preceding verified candidate remains in `backend/logs/local-demo-ready-20261212/candidate-manifest.json`). It has not been committed, tagged, published, externally deployed or given new hosted CI acceptance. Existing runtime identities and historical archive/attestation gaps are preserved. v1.0.0 Local/Demo Ready is the target, not a released version or production-readiness claim. The manifest below remains historical.
 
 # Task 13 local release manifest - v0.13.0
 
@@ -33,14 +33,14 @@ signature, remote attestation or published download is claimed.
 | Repository-relative file | Bytes | SHA256 |
 |---|---:|---|
 | `README.md` | 10037 | `af10ca95194ad6b2aadd9787b6f86983a301a6a0ff703f178a9f61813fda458e` |
-| `PRODUCTION_DEPLOYMENT_GUIDE.md` | 65881 | `dc2dbea4d0e81555f89315cfd512316bcd107a918cd08a87b959f97774815a80` |
-| `ZERO_COST_DEPLOYMENT_PLAN.md` | 39229 | `a63c533e076f7a1e4b6a6b4550381e8be0994be7ce1fa9cb63b98ce9133c6d62` |
-| `SECURITY_HARDENING_REPORT.md` | 18384 | `6f28119029c9eda5605689611f40e98dd8a1d99de4734c12fec0859cea1b2fa5` |
-| `BACKUP_AND_RECOVERY_GUIDE.md` | 8917 | `2239fb792d97eb86ec0947d719df4d07d38dc26707ecf94c2dc3accda27e5556` |
-| `DISASTER_RECOVERY_RUNBOOK.md` | 8747 | `2263579687b844283d630f52f8da9b5f438b6d64573c8a1324b2df76e382345f` |
-| `CI_CD_GUIDE.md` | 11963 | `5a149ebcdbc97523d85d8e36ae670d0e6732603204b627ad0d082e6fe13181ca` |
-| `OPERATIONS_AND_MONITORING_GUIDE.md` | 13738 | `e45b55583558f18783f3cd3b059bb3cab7ebffd050b4c39012d0ac068507f680` |
-| `RELEASE_NOTES_v0.13.0.md` | 3052 | `f4888e017c6093ab3cfb206df207745c348e039c70e5a467360e22d6122238c3` |
+| `docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md` | 65881 | `dc2dbea4d0e81555f89315cfd512316bcd107a918cd08a87b959f97774815a80` |
+| `docs/guides/ZERO_COST_DEPLOYMENT_PLAN.md` | 39229 | `a63c533e076f7a1e4b6a6b4550381e8be0994be7ce1fa9cb63b98ce9133c6d62` |
+| `docs/security/SECURITY_HARDENING_REPORT.md` | 18384 | `6f28119029c9eda5605689611f40e98dd8a1d99de4734c12fec0859cea1b2fa5` |
+| `docs/operations/BACKUP_AND_RECOVERY_GUIDE.md` | 8917 | `2239fb792d97eb86ec0947d719df4d07d38dc26707ecf94c2dc3accda27e5556` |
+| `docs/operations/DISASTER_RECOVERY_RUNBOOK.md` | 8747 | `2263579687b844283d630f52f8da9b5f438b6d64573c8a1324b2df76e382345f` |
+| `docs/guides/CI_CD_GUIDE.md` | 11963 | `5a149ebcdbc97523d85d8e36ae670d0e6732603204b627ad0d082e6fe13181ca` |
+| `docs/operations/OPERATIONS_AND_MONITORING_GUIDE.md` | 13738 | `e45b55583558f18783f3cd3b059bb3cab7ebffd050b4c39012d0ac068507f680` |
+| `docs/archive/RELEASE_NOTES_v0.13.0.md` | 3052 | `f4888e017c6093ab3cfb206df207745c348e039c70e5a467360e22d6122238c3` |
 | `backend/docs/TASK13_FINAL_ACCEPTANCE_REPORT.md` | 15816 | `31d53a3471d81151a36b215f6ede5f6f4042d05bc973fc58d8c5bc40215b4e25` |
 | `backend/docs/TASK13_IMPLEMENTATION_REPORT.md` | 107124 | `59df52e1d64e240194723317a0e1180be304c4385473682ef3361296a3306d20` |
 | `deployment/images.lock.json` | 798 | `8406d6c6174ce403c8dd072e94d6ee35d7456ce78840172d91c6798551ec9146` |
@@ -130,8 +130,8 @@ python deployment/demo.py status
 python deployment/demo.py stop
 ```
 
-See [deployment/renewal](../../PRODUCTION_DEPLOYMENT_GUIDE.md) and
-[portable procedure](../../ZERO_COST_DEPLOYMENT_PLAN.md). New hosts require reviewed
+See [deployment/renewal](../../docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md) and
+[portable procedure](../../docs/guides/ZERO_COST_DEPLOYMENT_PLAN.md). New hosts require reviewed
 compatible images, fresh external identities, a new project/volume and quarantine-
 validated logical restore; no owner development dump/volume belongs in a kit.
 Same-engine portable deployment is verified, separate-host recovery is not.

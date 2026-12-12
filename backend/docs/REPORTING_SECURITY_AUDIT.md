@@ -6,7 +6,7 @@ Baseline is Phase 11.5 at Flyway V42 with 429 accepted tests and authenticated r
 
 | Finding | Severity | Evidence and remediation |
 | --- | --- | --- |
-| Inventory cursor fingerprint conflated an omitted SKU with literal SKU `null` | Low | The initial isolated regression received HTTP 200 when it reused an unfiltered cursor with the literal filter. The request still applied the current grants and warehouse scope. The fingerprint now tags present SKU strings and normalizes their case to match the lookup. The regression requires HTTP 400 for the mismatched cursor and retains successful direct filtering for the literal SKU. Restart any in-progress page sequence started with an explicit SKU before this change. [Initial audit run](../logs/task11-phase116-audit-initial.log) |
+| Inventory cursor fingerprint conflated an omitted SKU with literal SKU `null` | Low | The initial isolated regression received HTTP 200 when it reused an unfiltered cursor with the literal filter. The request still applied the current grants and warehouse scope. The fingerprint now tags present SKU strings and normalizes their case to match the lookup. The regression requires HTTP 400 for the mismatched cursor and retains successful direct filtering for the literal SKU. Restart any in-progress page sequence started with an explicit SKU before this change. Initial audit run (private evidence: `backend/logs/task11-phase116-audit-initial.log`) |
 
 ## Controls exercised
 
@@ -29,4 +29,4 @@ Broad-cohort Purchasing, Sales, Dashboard and CSV workload measurements remain P
 
 ## Acceptance
 
-Full Maven clean verify passed 435 tests with zero failures, errors, or skips. The read-only authenticated run P116-9708F1E0D204 passed all three Newman probes, verified the running JAR and V42, preserved all tracked business and audit evidence, and finished with session revocation, HTTP 401 for the revoked bearer, and HTTP 200 UP. Persistent legacy mutation probes were intentionally skipped. [Build evidence](../logs/task11-phase116-clean-verify.log) · [Authenticated evidence](../logs/task11-phase116-P116-9708F1E0D204.log)
+Full Maven clean verify passed 435 tests with zero failures, errors, or skips. The read-only authenticated run P116-9708F1E0D204 passed all three Newman probes, verified the running JAR and V42, preserved all tracked business and audit evidence, and finished with session revocation, HTTP 401 for the revoked bearer, and HTTP 200 UP. Persistent legacy mutation probes were intentionally skipped. Build evidence (private evidence: `backend/logs/task11-phase116-clean-verify.log`) · Authenticated evidence (private evidence: `backend/logs/task11-phase116-P116-9708F1E0D204.log`)

@@ -1,6 +1,6 @@
 # Task 12 local release candidate manifest
 
-Version **0.12.0-rc.1**, private frontend package; intended release v0.12.0. Prepared 2026-12-09. **Unpublished: no commit, tag, push, deployment or release operation authorized.** See [final acceptance](TASK12_FINAL_ACCEPTANCE_REPORT.md) and [draft notes](../../RELEASE_NOTES_v0.12.0.md).
+Version **0.12.0-rc.1**, private frontend package; intended release v0.12.0. Prepared 2026-12-09. **Unpublished: no commit, tag, push, deployment or release operation authorized.** See [final acceptance](TASK12_FINAL_ACCEPTANCE_REPORT.md) and [draft notes](../../docs/archive/RELEASE_NOTES_v0.12.0.md).
 
 ## Artifacts and integrity
 

@@ -8,7 +8,7 @@ The Phase 7.5 historical MockMvc sample used 20 requests after five warm-ups, wi
 
 ## SQL measurements
 
-The Windows development host ran a disposable PostgreSQL 16.16 Docker container with 16 warehouses, 8,000 purchase orders, 32,000 PO lines, 12,058 receipts, 48,232 receipt lines, 38,632 movements and matching V26 rows, 9,658 V31 records, 256 balances and 256 valuation pools. The deep order includes 60 receipts and 240 verified receipt lines. Five warm-ups and 40 measured samples ran per statement, with zero measured errors. [Execution plans and samples](../logs/task7-phase78-benchmark.json)
+The Windows development host ran a disposable PostgreSQL 16.16 Docker container with 16 warehouses, 8,000 purchase orders, 32,000 PO lines, 12,058 receipts, 48,232 receipt lines, 38,632 movements and matching V26 rows, 9,658 V31 records, 256 balances and 256 valuation pools. The deep order includes 60 receipts and 240 verified receipt lines. Five warm-ups and 40 measured samples ran per statement, with zero measured errors. Execution plans and samples (private evidence: `backend/logs/task7-phase78-benchmark.json`)
 
 | SQL statement | Median ms | p95 ms |
 | --- | ---: | ---: |
@@ -35,4 +35,4 @@ The disposable application test used one PO, one location and balance coordinate
 | Single four-line MockMvc request | 5 | 20 | 282.164 | 383.028 | 0 |
 | Concurrent pair sharing one pool, pair wall time | 5 | 10 | 543.490 | 616.851 | 0 |
 
-The pair fixture launches two requests together. The benchmark does not prove that each pair overlapped at a specific lock. Observed lock waits are covered by Phase 7.7's deterministic tests. These figures establish no SLA or production capacity. [Maven evidence](../logs/task7-phase78-acceptance-build.log)
+The pair fixture launches two requests together. The benchmark does not prove that each pair overlapped at a specific lock. Observed lock waits are covered by Phase 7.7's deterministic tests. These figures establish no SLA or production capacity. Maven evidence (private evidence: `backend/logs/task7-phase78-acceptance-build.log`)

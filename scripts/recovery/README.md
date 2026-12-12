@@ -7,7 +7,7 @@ scripts and evidence remain under ignored `backend/logs` directories.
 
 Run from the repository root. Entry points require `--execute`; `--help` is safe.
 They are manual operator tools, not CI jobs or permission to recover a different
-database. Read [the recovery report](../../DEVELOPMENT_RECOVERY_REPORT.md) first.
+database. Read [the recovery report](../../docs/reports/DEVELOPMENT_RECOVERY_REPORT.md) first.
 
 | Utility | Scope and required private inputs |
 |---|---|

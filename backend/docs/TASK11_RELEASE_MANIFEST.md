@@ -18,11 +18,11 @@ Inventory quantities, valuation and movement history, Purchasing and Sales fulfi
 | Reporting projections | Nine JSON views and eight CSV variants on one export mapping |
 | Database and authorization | 42 Flyway migrations through V42, 48 application tables, six roles, 76 permissions |
 
-The Phase 118 executable, Phase 118 loopback copy and Phase 117 benchmark executable share the same checksum. [Maven evidence](../logs/task11-phase118-clean-verify.log)
+The Phase 118 executable, Phase 118 loopback copy and Phase 117 benchmark executable share the same checksum. Maven evidence (private evidence: `backend/logs/task11-phase118-clean-verify.log`)
 
 ## Authenticated evidence
 
-Read-only run P118-011FED098AB5 returned RESULT PASS. The complete Newman suite passed 24 requests and 24 assertions in its own session. The independent verifier passed four additional probes and verified the tested JAR, Flyway V42, Hibernate, 48 application tables, six roles and 76 permissions. All 25 business fingerprints, V34 state, both audit histories, V38/V40 posting evidence and all six stocktaking fingerprints were preserved. Both verification sessions were revoked, their bearers returned HTTP 401, and final health was HTTP 200 UP. The earlier verifier exited before authentication. The retry reused the same tested JAR. [Authenticated evidence](../logs/task11-phase118-P118-011FED098AB5.log)
+Read-only run P118-011FED098AB5 returned RESULT PASS. The complete Newman suite passed 24 requests and 24 assertions in its own session. The independent verifier passed four additional probes and verified the tested JAR, Flyway V42, Hibernate, 48 application tables, six roles and 76 permissions. All 25 business fingerprints, V34 state, both audit histories, V38/V40 posting evidence and all six stocktaking fingerprints were preserved. Both verification sessions were revoked, their bearers returned HTTP 401, and final health was HTTP 200 UP. The earlier verifier exited before authentication. The retry reused the same tested JAR. Authenticated evidence (private evidence: `backend/logs/task11-phase118-P118-011FED098AB5.log`)
 
 ## Approved publication procedure
 

@@ -342,7 +342,7 @@ Remaining limits: medium operational reconciliation for payload-bearing uncertai
 
 **Stopped after Phase 12.11. Ready for owner review of Phase 12.12; neither Phase 12.12 nor Task 13 has started.**
 
-**Current status: Phase 12.12 PASS; consolidated Task 12 PASS for frontend acceptance. Private local candidate 0.12.0-rc.1 is ready for owner review, unpublished.** See [final acceptance](TASK12_FINAL_ACCEPTANCE_REPORT.md), [release manifest](TASK12_RELEASE_MANIFEST.md) and [draft release notes](../../RELEASE_NOTES_v0.12.0.md). Earlier phase verdicts/stops below are historical snapshots. Production launch and Git/release operations remain separately gated.
+**Current status: Phase 12.12 PASS; consolidated Task 12 PASS for frontend acceptance. Private local candidate 0.12.0-rc.1 is ready for owner review, unpublished.** See [final acceptance](TASK12_FINAL_ACCEPTANCE_REPORT.md), [release manifest](TASK12_RELEASE_MANIFEST.md) and [draft release notes](../../docs/archive/RELEASE_NOTES_v0.12.0.md). Earlier phase verdicts/stops below are historical snapshots. Production launch and Git/release operations remain separately gated.
 
 
 ## Phase 12.12 — Final Frontend Acceptance and v0.12.0 Release Readiness

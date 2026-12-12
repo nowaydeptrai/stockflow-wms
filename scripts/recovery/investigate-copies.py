@@ -8,7 +8,7 @@ if not _recovery_options.execute:_recovery_parser.error("Explicit --execute is r
 import json,subprocess,sys,time,re,secrets,hashlib,zlib
 from pathlib import Path
 r=Path(__file__).resolve().parents[2];o=r/'backend/logs/rec2';o.mkdir(exist_ok=True)
-if not (o/'DEVELOPMENT_RECOVERY_REPORT.rec1.md').exists():(o/'DEVELOPMENT_RECOVERY_REPORT.rec1.md').write_bytes((r/'DEVELOPMENT_RECOVERY_REPORT.md').read_bytes())
+if not (o/'DEVELOPMENT_RECOVERY_REPORT.rec1.md').exists():(o/'DEVELOPMENT_RECOVERY_REPORT.rec1.md').write_bytes((r/'docs/reports/DEVELOPMENT_RECOVERY_REPORT.md').read_bytes())
 saved=json.loads((o/'resources.json').read_text()) if (o/'resources.json').exists() else None
 runid=saved['runid'] if saved else secrets.token_hex(5);label='stockflow.rec2='+runid
 def run(args,data=None,check=True,timeout=120):

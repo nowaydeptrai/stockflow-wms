@@ -38,6 +38,8 @@ with tempfile.TemporaryDirectory(prefix='stockflow-ci-guards-') as directory:
                      ('closure_operations_tests_omitted',original.replace('python3 -m unittest discover -s deployment -p test_operations_jobs.py','')),
                      ('closure_ca_tests_omitted',original.replace('python3 -m unittest discover -s deployment -p test_demo_ca.py','')),
                      ('windowless_tests_omitted',original.replace('python3 -m unittest discover -s deployment -p test_windowless_jobs.py','')),
+                     ('documentation_links_omitted',original.replace('python3 ci/check-doc-links.py','')),
+                     ('documentation_link_tests_omitted',original.replace('python3 -m unittest discover -s ci -p test_doc_links.py','')),
                      ('unbounded_timeout',original.replace('timeout-minutes:','unbounded:'))]:
         workflow.write_text(bad);require(name+'_refused',policy()!=0)
     workflow.write_text(original)

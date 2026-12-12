@@ -25,4 +25,4 @@ These results describe local fixtures and small warm sample sets. They do not me
 
 The forced receipt and observation pair completed in 193.411 ms. PostgreSQL confirmed the warehouse lock wait before release.
 
-[Focused evidence](../logs/task10-phase104-focused.log) · [Clean verification](../logs/task10-phase104-clean-verify.log)
+Focused evidence (private evidence: `backend/logs/task10-phase104-focused.log`) · Clean verification (private evidence: `backend/logs/task10-phase104-clean-verify.log`)

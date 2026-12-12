@@ -18,7 +18,7 @@ The isolated journey posts 100 units at 50 VND each, then posts 20 more at the s
 | Dashboard | Two completed purchases, one partial sale, one expiring batch, one authorized source transfer leg and exact source valuation. |
 | CSV and security | CSV retains exact scale-12 values and expiry classification. A one-warehouse viewer cannot select the destination, see the transfer leg, or read money. |
 
-The test compares JSON, Dashboard and CSV, then matches before-and-after fingerprints for inventory, valuation, reservations, movements, stocktaking, audit and posting evidence. The accepted regressions additionally cover legacy evidence, mixed units, cursor boundaries, role changes, redaction and exact CSV overflow limits. The isolated batch fixture is independently seeded at its stated quantity and cost. [Integrated evidence](../logs/task11-phase118-focused.log) · [Reporting security audit](REPORTING_SECURITY_AUDIT.md)
+The test compares JSON, Dashboard and CSV, then matches before-and-after fingerprints for inventory, valuation, reservations, movements, stocktaking, audit and posting evidence. The accepted regressions additionally cover legacy evidence, mixed units, cursor boundaries, role changes, redaction and exact CSV overflow limits. The isolated batch fixture is independently seeded at its stated quantity and cost. Integrated evidence (private evidence: `backend/logs/task11-phase118-focused.log`) · [Reporting security audit](REPORTING_SECURITY_AUDIT.md)
 
 ## Performance and acceptance criteria
 
@@ -26,11 +26,11 @@ Phase 11.7 measurements are reused. Broad Purchasing moved from 3,090 to 32 ms, 
 
 ## Build and inventory
 
-Maven clean verify passed 437 tests with zero failures, errors or skips, preserving all 436 accepted cases. The annotation-based runtime count observed 134 business endpoints, 154 v1 handlers and 10 reporting mappings. The migration source inventory contains 42 versioned SQL files. The executable is byte-identical to the accepted Phase 11.7 benchmark JAR. [Build evidence](../logs/task11-phase118-clean-verify.log) · [Artifact identity](TASK11_RELEASE_MANIFEST.md)
+Maven clean verify passed 437 tests with zero failures, errors or skips, preserving all 436 accepted cases. The annotation-based runtime count observed 134 business endpoints, 154 v1 handlers and 10 reporting mappings. The migration source inventory contains 42 versioned SQL files. The executable is byte-identical to the accepted Phase 11.7 benchmark JAR. Build evidence (private evidence: `backend/logs/task11-phase118-clean-verify.log`) · [Artifact identity](TASK11_RELEASE_MANIFEST.md)
 
 ## Authenticated acceptance
 
-Read-only run P118-011FED098AB5 returned RESULT PASS. The complete Newman suite passed 24 requests and 24 assertions in its own session. The independent verifier passed four additional probes and verified the tested JAR, Flyway V42, Hibernate, 48 application tables, six roles and 76 permissions. All 25 business fingerprints, V34 state, both audit histories, V38/V40 posting evidence and all six stocktaking fingerprints were preserved. Both verification sessions were revoked, their bearers returned HTTP 401, and final health was HTTP 200 UP. The earlier verifier exited before authentication. The retry reused the same tested JAR. [Authenticated evidence](../logs/task11-phase118-P118-011FED098AB5.log)
+Read-only run P118-011FED098AB5 returned RESULT PASS. The complete Newman suite passed 24 requests and 24 assertions in its own session. The independent verifier passed four additional probes and verified the tested JAR, Flyway V42, Hibernate, 48 application tables, six roles and 76 permissions. All 25 business fingerprints, V34 state, both audit histories, V38/V40 posting evidence and all six stocktaking fingerprints were preserved. Both verification sessions were revoked, their bearers returned HTTP 401, and final health was HTTP 200 UP. The earlier verifier exited before authentication. The retry reused the same tested JAR. Authenticated evidence (private evidence: `backend/logs/task11-phase118-P118-011FED098AB5.log`)
 
 ## Launch dependencies
 

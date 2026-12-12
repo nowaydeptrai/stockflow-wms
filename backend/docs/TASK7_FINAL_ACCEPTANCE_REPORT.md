@@ -47,7 +47,7 @@ Flyway V31 reports 31 successful migrations and 40 application tables. Prior mig
 
 See the [implementation report](TASK7_IMPLEMENTATION_REPORT.md) and [performance report](PURCHASING_PERFORMANCE_REPORT.md) for final verification.
 
-Full Maven Wrapper clean verify returned BUILD SUCCESS with 274 passing tests, zero failures, errors or skips. All 272 accepted cases are preserved. The purchasing suite ran 72 cases. The new cases cover the cross-module authenticated journey and a 55-receipt four-line MockMvc workload. No existing test or production source was changed in Phase 7.8. [Final Maven log](../logs/task7-phase78-acceptance-build.log)
+Full Maven Wrapper clean verify returned BUILD SUCCESS with 274 passing tests, zero failures, errors or skips. All 272 accepted cases are preserved. The purchasing suite ran 72 cases. The new cases cover the cross-module authenticated journey and a 55-receipt four-line MockMvc workload. No existing test or production source was changed in Phase 7.8. Final Maven log (private evidence: `backend/logs/task7-phase78-acceptance-build.log`)
 
 ## Postman
 
@@ -55,7 +55,7 @@ The collection and local environment under `backend/postman` cover 17 purchasing
 
 ## Persistent verification and release
 
-Authenticated run `P78-C8710DC2A96A` returned `RESULT PASS`. The repository-relative sanitized log is `backend/logs/task7-phase78-P78-C8710DC2A96A.log`. Administrator login and identity returned HTTP 200 for ID 20 with the expected effective grants. Scoped PO, Goods Receipt and Inventory lists returned HTTP 200 with empty results. Missing details, fulfillment and posting for a missing receipt returned HTTP 404. Invalid inputs and a missing posting UUID returned HTTP 400. Explicit inactive warehouse filters returned HTTP 403, and anonymous requests returned HTTP 401. All 13 original business fingerprints and V31 replay state matched. Logout returned HTTP 200, the verification session family was revoked, revoked bearer requests returned HTTP 401, and final health returned HTTP 200 UP. Preflight `P78-217C8B9E37D5` remains separate. [Sanitized authenticated log](../logs/task7-phase78-P78-C8710DC2A96A.log)
+Authenticated run `P78-C8710DC2A96A` returned `RESULT PASS`. The repository-relative sanitized log is `backend/logs/task7-phase78-P78-C8710DC2A96A.log`. Administrator login and identity returned HTTP 200 for ID 20 with the expected effective grants. Scoped PO, Goods Receipt and Inventory lists returned HTTP 200 with empty results. Missing details, fulfillment and posting for a missing receipt returned HTTP 404. Invalid inputs and a missing posting UUID returned HTTP 400. Explicit inactive warehouse filters returned HTTP 403, and anonymous requests returned HTTP 401. All 13 original business fingerprints and V31 replay state matched. Logout returned HTTP 200, the verification session family was revoked, revoked bearer requests returned HTTP 401, and final health returned HTTP 200 UP. Preflight `P78-217C8B9E37D5` remains separate. Sanitized authenticated log (private evidence: `backend/logs/task7-phase78-P78-C8710DC2A96A.log`)
 
 The persistent database had zero active warehouses and empty fingerprinted tables. Populated purchasing, posting and reconciliation ran in disposable PostgreSQL. The running loopback build matched the tested Maven artifact across all 435 application and dependency entries by SHA-256. Boot evidence confirmed 31 Flyway migrations and successful Hibernate schema validation. The 274-test result was reused because tested sources and migrations were unchanged.
 

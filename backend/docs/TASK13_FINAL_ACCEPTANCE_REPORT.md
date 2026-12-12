@@ -1,6 +1,6 @@
 # Current owner-approved acceptance boundary — 2026-12-12
 
-Current scope and gates are in the [Local/Demo register](../../LOCAL_DEMO_ACCEPTANCE_REGISTER.md), with production-only requirements [explicitly deferred and unverified](../../PRODUCTION_READINESS_BACKLOG.md). Scoped Task 13 remains NO-GO pending open local gates and owner acceptance; Task 14 is not authorized. The current [closure report](../../TASK13_CLOSURE_REPORT.md) records the remediated original CVEs, exact baseline hosted PASS, approved CA rollover/CurrentUser public trust and fresh backup/restore verification. Older CVE, CI, certificate/trust and resource-gate statements below are historical for their original candidate. Historical data loss, secret uncertainty and attestation gaps are not erased.
+Current scope and gates are in the [Local/Demo register](../../docs/release/LOCAL_DEMO_ACCEPTANCE_REGISTER.md), with production-only requirements [explicitly deferred and unverified](../../docs/release/PRODUCTION_READINESS_BACKLOG.md). Scoped Task 13 remains NO-GO pending open local gates and owner acceptance; Task 14 is not authorized. The current [closure report](../../docs/release/TASK13_CLOSURE_REPORT.md) records the remediated original CVEs, exact baseline hosted PASS, approved CA rollover/CurrentUser public trust and fresh backup/restore verification. Older CVE, CI, certificate/trust and resource-gate statements below are historical for their original candidate. Historical data loss, secret uncertainty and attestation gaps are not erased.
 
 # Task 13 final deployment acceptance
 
@@ -150,7 +150,7 @@ Leaf: **2026-12-13 12:35:47 Asia/Saigon**. CA:
 `a0180cc2ef1ab1d212067e35dda3fdaefc3471d256e974e585f5beba731a5af1`.
 Effective validity ends at the earlier expiry. See verified pre-expiry leaf
 rotation commands and expired/CA-rollover handling in the
-[production guide](../../PRODUCTION_DEPLOYMENT_GUIDE.md#phase-1311-final-local-acceptance-and-safe-tls-renewal).
+[production guide](../../docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md#phase-1311-final-local-acceptance-and-safe-tls-renewal).
 Signing/chain rehearsal is new; no live rotation or unattended renewal ran.
 Normal rotation refuses expired inputs. Stop safely and arrange reviewed CA/
 launcher-state/trust updates if expired; never reinitialize the DB, bypass TLS
@@ -177,7 +177,7 @@ findings at all severities; actual build stages retain **21 High + five Medium**
 This is inherited point-in-time evidence, not a new assessment or future-advisory
 guarantee. SBOM presence does not pass the vulnerability gate. See the
 [individual ledger](../../deployment/phase1310a-security-review.csv) and
-[hardening report](../../SECURITY_HARDENING_REPORT.md).
+[hardening report](../../docs/security/SECURITY_HARDENING_REPORT.md).
 
 Mediums remain OPEN without owner risk acceptance: glob CVE-2026-137196 and
 CVE-2026-144291 (fixed 14.0.6), minimatch CVE-2026-118764 (11.0.1) and

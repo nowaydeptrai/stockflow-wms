@@ -9,7 +9,7 @@ NOT DEPLOYED/BLOCKED. Cost **0 VND**. Stopped after13.11; no Task14, commit/tag/
 image publication, cloud action, live key rotation or persistent host schedule.
 
 New [final report](TASK13_FINAL_ACCEPTANCE_REPORT.md), [release manifest](TASK13_RELEASE_MANIFEST.md)
-and [draft notes](../../RELEASE_NOTES_v0.13.0.md) reconcile every phase, four distinct
+and [draft notes](../../docs/archive/RELEASE_NOTES_v0.13.0.md) reconcile every phase, four distinct
 acceptance boundaries, metrics, exact artifact/image identities, safety exclusions
 and blockers. README/deployment guide now point to current acceptance and pre-expiry
 TLS rotation commands, including fail-closed expired-leaf/CA-rollover handling.
@@ -96,8 +96,8 @@ production-style synthetic demo; public/release gate remains BLOCKED. Cost0 VND.
 Stopped before Phase13.11. No public/cloud/tunnel/paid infrastructure, account/card,
 commit/tag/push or image publication. No persistent OS job activated.
 
-[Zero-cost deployment plan](../../ZERO_COST_DEPLOYMENT_PLAN.md) and
-[production deployment guide](../../PRODUCTION_DEPLOYMENT_GUIDE.md) now lead with
+[Zero-cost deployment plan](../../docs/guides/ZERO_COST_DEPLOYMENT_PLAN.md) and
+[production deployment guide](../../docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md) now lead with
 executed local acceptance, exact launcher commands, private credential access,
 measurements, portable provisioning, rollback and scheduling limitations. Prior
 phase sections remain historical; Phase13.10.B was explicitly approved by owner.
@@ -193,11 +193,11 @@ BLOCKED.** Cost **0 VND**. Stopped before Phase13.10.B pending explicit owner
 approval. No accounts/payment information/cloud resources, public deployment,
 commit/tag/push, domain purchase or image publication.
 
-[ZERO_COST_DEPLOYMENT_PLAN.md](../../ZERO_COST_DEPLOYMENT_PLAN.md) supplies the
+[docs/guides/ZERO_COST_DEPLOYMENT_PLAN.md](../../docs/guides/ZERO_COST_DEPLOYMENT_PLAN.md) supplies the
 current official-source hosting comparison, capacity analysis, selected primary
 and fallback, portable synthetic provisioning, backup/scheduling acceptance,
 rollback, replacement-host drill, remote Actions instructions and exact owner
-steps. [PRODUCTION_DEPLOYMENT_GUIDE.md](../../PRODUCTION_DEPLOYMENT_GUIDE.md)
+steps. [docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md](../../docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md)
 now leads with the current stop point; older phase sections remain historical.
 
 **Selection:** primary existing local Compose with >=2 GiB reserved (4 GiB preferred),
@@ -271,7 +271,7 @@ preparation as acceptance of deployment or permission to proceed.
 remediation; release remains BLOCKED.** Strict expenditure0 VND. No remote CI
 success, commit/tag/push, image publication or public deployment. Stop before13.10.
 
-The [dedicated hardening report](../../SECURITY_HARDENING_REPORT.md) contains the
+The [dedicated hardening report](../../docs/security/SECURITY_HARDENING_REPORT.md) contains the
 full changed-file inventory, exact image IDs, evidence locations, remediation
 decisions, remaining individual CVEs, recovery limitations and measurements. Its
 [sanitized ledger](../../deployment/security-findings-before-after.csv) maps every
@@ -351,7 +351,7 @@ No public readiness, remote CI success or Phase13.9 acceptance. Cost:0 VND.**
 - `deployment/monitor.py`, `monitoring.example.json`, `verify-monitor.py`,
   `verify-monitor-guards.py`, `build-operations.py`,
   `verify-operations-preservation.py`, `scan-operations-source.py`.
-- `PRODUCTION_DEPLOYMENT_GUIDE.md`, `OPERATIONS_AND_MONITORING_GUIDE.md`, this report.
+- `docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md`, `docs/operations/OPERATIONS_AND_MONITORING_GUIDE.md`, this report.
 
 Existing Actuator/Micrometer/Logback dependencies were reused; no POM, frontend
 application, dependency lock, database schema/migration or business implementation
@@ -551,7 +551,7 @@ remains blocked by current scan results and lack of a full new CI run.
 - `ci/local-verify.py`, `local-followup.py`, `verify-guards.py`, `scan-working-tree.py`.
 - `frontend/playwright.ci.config.ts`, `frontend/vite.ci.config.ts`.
 - `deployment/verify-ci-preservation.py` (local-only owner read checks; never CI).
-- `CI_CD_GUIDE.md`, `PRODUCTION_DEPLOYMENT_GUIDE.md`, this report.
+- `docs/guides/CI_CD_GUIDE.md`, `docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md`, this report.
 
 No accepted application/test/migration, dependency lock, development Compose,
 secret or accepted Dockerfile/image tag was changed. Prior uncommitted
@@ -680,8 +680,8 @@ an operational prerequisite. No public production guarantee. Cost: 0 VND.**
   overlap lock, verification before retention, nonzero failure status.
 - `deployment/verify-backup.py`: synthetic HTTPS business workflow, isolated
   restoration, fault injection, authentication/idempotency and preservation checks.
-- `BACKUP_AND_RECOVERY_GUIDE.md`, `DISASTER_RECOVERY_RUNBOOK.md`,
-  `PRODUCTION_DEPLOYMENT_GUIDE.md`, `PRODUCTION_SECURITY_DESIGN.md`, this report.
+- `docs/operations/BACKUP_AND_RECOVERY_GUIDE.md`, `docs/operations/DISASTER_RECOVERY_RUNBOOK.md`,
+  `docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md`, `docs/security/PRODUCTION_SECURITY_DESIGN.md`, this report.
 
 Existing Phase13.0–13.5 work remains inherited, including production Compose,
 accepted images, secure secret provisioning and init-roles. No application code,
@@ -846,7 +846,7 @@ does not imply a verified recovery system; Phase13.6 remains outstanding.
 - `deployment/secrets/backend-start.sh`, `pg-client.sh`, `deployment/postgres/init-roles.sh`.
 - `deployment/scan-secrets.py`, `verify-secrets.py`, `verify-secret-guards.py`,
   `verify-secret-contexts.py`, `verify-secret-preservation.py`.
-- `PRODUCTION_SECURITY_DESIGN.md`, `PRODUCTION_DEPLOYMENT_GUIDE.md`, this report.
+- `docs/security/PRODUCTION_SECURITY_DESIGN.md`, `docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md`, this report.
 
 Existing uncommitted Phase13.0–13.4 artifacts were retained. In particular, the
 pre-existing backend Dockerfile changes are inherited Phase13.1 work, not a new
@@ -984,7 +984,7 @@ access-log instrumentation. This is not a Phase 13.5 provisioning implementation
 - `deployment/nginx/edge.https.conf.template`, `proxy-headers.inc.template`,
   `security-headers.inc`, `frontend.static.conf`.
 - `frontend/playwright.https.config.ts`, `frontend/https-tests/authentication.spec.ts`.
-- [Deployment guide](../../PRODUCTION_DEPLOYMENT_GUIDE.md), this report and architecture/security/readiness addenda.
+- [Deployment guide](../../docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md), this report and architecture/security/readiness addenda.
 
 ### Executed verification
 
@@ -1150,7 +1150,7 @@ Changed/added in this phase:
 - `deployment/.env.example`, `.gitattributes`, `preflight.py`, `stack.py`, `verify-compose.py`.
 - `deployment/postgres/init-roles.sh`, `deployment/nginx/edge.phase133.conf`.
 - `deployment/migration/Dockerfile`, `.dockerignore`, `Migrate.java`.
-- [Deployment guide](../../PRODUCTION_DEPLOYMENT_GUIDE.md), this report and architecture/readiness addenda.
+- [Deployment guide](../../docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md), this report and architecture/readiness addenda.
 
 The guarded wrapper validates distinct external secret files, project isolation,
 accepted application image IDs, planned HTTPS origin and resource limits. It
@@ -1296,7 +1296,7 @@ existing port-80 mapping.
 - `frontend/.dockerignore`, `frontend/Dockerfile.production`, `frontend/docker/nginx.production.conf`.
 - `frontend/scripts/verify-frontend-container.py`, `verify-frontend-image.py` and `container-api-fixture.mjs`.
 - `frontend/playwright.container.config.ts`, `frontend/container-tests/production.spec.ts`.
-- [Deployment guide](../../PRODUCTION_DEPLOYMENT_GUIDE.md), this report and the readiness-audit addendum.
+- [Deployment guide](../../docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md), this report and the readiness-audit addendum.
 
 **Measured results:** Same local Linux/amd64 Docker Engine 29.9.3 environment as
 Phase 13.1: 16 reported CPUs, 33,351,344,128 bytes engine RAM. Verification applied
@@ -1420,7 +1420,7 @@ profile compatibility remains; development Compose and launcher were not replace
 - `backend/Dockerfile`, `backend/.dockerignore`.
 - `backend/docker/entrypoint.sh`, `healthcheck.sh`, `.env.example`, `.gitattributes`.
 - `backend/scripts/verification/verify-backend-container.py` and `verify-backend-image.py`.
-- [Backend deployment guide](../../PRODUCTION_DEPLOYMENT_GUIDE.md), this report,
+- [Backend deployment guide](../../docs/guides/PRODUCTION_DEPLOYMENT_GUIDE.md), this report,
   and Phase 13.1 addenda in the architecture, readiness audit and security design.
 
 The four Phase 13.0 documents were already untracked at phase entry; they remain
@@ -1545,9 +1545,9 @@ new instruction. Do not provide credentials in chat.
 
 **Changed files:**
 
-- [PRODUCTION_ARCHITECTURE.md](../../PRODUCTION_ARCHITECTURE.md)
-- [PRODUCTION_READINESS_AUDIT.md](../../PRODUCTION_READINESS_AUDIT.md)
-- [PRODUCTION_SECURITY_DESIGN.md](../../PRODUCTION_SECURITY_DESIGN.md)
+- [docs/architecture/PRODUCTION_ARCHITECTURE.md](../../docs/architecture/PRODUCTION_ARCHITECTURE.md)
+- [docs/reports/PRODUCTION_READINESS_AUDIT.md](../../docs/reports/PRODUCTION_READINESS_AUDIT.md)
+- [docs/security/PRODUCTION_SECURITY_DESIGN.md](../../docs/security/PRODUCTION_SECURITY_DESIGN.md)
 - This implementation report.
 
 Architecture/security/audit documents follow existing cross-stack root documentation. This report uses the existing backend documentation directory because the root private-task ignore pattern also ignores root TASK13-prefixed filenames. Ignore rules remain unchanged. No empty documents for future phases were created.
