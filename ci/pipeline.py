@@ -26,13 +26,26 @@ def write(name,data):
     (BUNDLE/name).write_text(json.dumps(data,indent=2)+'\n')
 
 
-def run(args,cwd=ROOT,allowed=(0,),timeout=1800):
+class StageFailure(RuntimeError):
+    def __init__(self, reason):
+        self.safe_reason = reason
+        super().__init__(reason.replace('_',' '))
+
+
+def run(args,cwd=ROOT,allowed=(0,),timeout=1800,stage='command'):
     started=time.monotonic()
-    p=subprocess.run([str(a) for a in args],cwd=cwd,capture_output=True,timeout=timeout)
+    try:
+        p=subprocess.run([str(a) for a in args],cwd=cwd,capture_output=True,timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if allowed is None:raise
+        raise StageFailure(stage+'_timeout') from None
+    except OSError:
+        if allowed is None:raise
+        raise StageFailure(stage+'_execution_failed') from None
     # Never echo raw build/test/scanner output. Retain only private ignored logs.
     OUT.mkdir(parents=True,exist_ok=True)
     (OUT/('command-'+str(time.time_ns())+'.log')).write_bytes(p.stdout+p.stderr)
-    if allowed is not None and p.returncode not in allowed:raise RuntimeError('Stage failed; private log withheld: '+Path(str(args[0])).name)
+    if allowed is not None and p.returncode not in allowed:raise StageFailure(stage+'_nonzero_exit')
     return p,round(time.monotonic()-started,3)
 
 
@@ -58,13 +71,25 @@ def reviewed_marker_fixture(row,file,history_repo=None):
 
 def backend(tests=None):
     wrapper=str(ROOT/'backend/mvnw.cmd') if os.name=='nt' else './mvnw'
+    if os.environ.get('CI_MAVEN_HOME'):
+        from maven_bootstrap import verified_launcher
+        wrapper=str(verified_launcher(ROOT))
+    elif os.environ.get('GITHUB_ACTIONS') == 'true':
+        raise StageFailure('backend_verified_maven_bootstrap_missing')
     args=[wrapper,'-B','-ntp','--show-version','-e','verify','-DargLine=-Duser.timezone=UTC -Xmx1024m']
+    if os.environ.get('CI_MAVEN_REPOSITORY'):
+        args.extend(['--strict-checksums','-Dmaven.repo.local='+os.environ['CI_MAVEN_REPOSITORY']])
     if os.environ.get('CI_TEST_POSTGRES_IMAGE'):args.append('-Dstockflow.test.postgres-image='+os.environ['CI_TEST_POSTGRES_IMAGE'])
     if tests:args.append('-Dtest='+tests)
     from backend_diagnostics import execute
-    counts,duration=execute(ROOT,OUT,run,args,tests)
+    try:
+        counts,duration=execute(ROOT,OUT,run,args,tests)
+    except Exception:
+        path=OUT/'diagnostics/backend.json'
+        reason=json.loads(path.read_text()).get('reason','failed') if path.exists() else 'execution_failed'
+        raise StageFailure('backend_'+reason) from None
     write('backend.json',dict(counts,seconds=duration,scope=tests or 'full regression including PostgreSQL Testcontainers'))
-    if not counts['tests'] or any(counts[k] for k in ('failures','errors','skipped')):raise RuntimeError('Missing, skipped or failed backend tests')
+    if not counts['tests'] or any(counts[k] for k in ('failures','errors','skipped')):raise StageFailure('backend_missing_skipped_or_failed_tests')
 
 
 def frontend(installed=False):
@@ -79,7 +104,7 @@ def frontend(installed=False):
     measurements={}
     for name,args in steps:
         if installed and name=='install':continue
-        _,measurements[name]=run(args,ROOT/'frontend')
+        _,measurements[name]=run(args,ROOT/'frontend',stage='frontend_'+name.replace('-','_'))
     write('frontend.json',{'stages':measurements,'browser':'Chromium; session/workspace/posting recovery fixtures; no production TLS bypass'})
 
 
@@ -100,7 +125,7 @@ def secrets_scan(history_repo):
             report=OUT/('gitleaks-'+mode+'.json');OUT.mkdir(parents=True,exist_ok=True)
             p,_=run([tool('gitleaks'),*extra,'--config',ROOT/'ci/gitleaks.toml','--redact=100','--ignore-gitleaks-allow','--no-banner','--report-format=json','--report-path',report],allowed=(0,1))
             rows=json.loads(report.read_text()) if report.exists() else []
-            if p.returncode==1 and not rows:raise RuntimeError('Unexplained secret scanner failure')
+            if p.returncode==1 and not rows:raise StageFailure('secrets_unexplained_scanner_failure')
             for row in rows:
                 file=row.get('File','').replace('\\','/')
                 prefix=str(source).replace('\\','/')+'/'
@@ -109,7 +134,7 @@ def secrets_scan(history_repo):
                 if reviewed_marker_fixture(row,file,history_repo if mode=='history' else None):reviewed.append(dict(metadata,classification='exact SHA-256 reviewed header-marker source; no key body'))
                 else:findings.append(metadata)
     write('secrets.json',{'findings':findings,'reviewed_markers':reviewed,'historical_original_report':'unavailable; unresolved; not waived by a clean reachable-history scan'})
-    if findings:raise RuntimeError('Secret scan findings; redacted metadata retained')
+    if findings:raise StageFailure('secrets_findings')
 
 
 def images():
@@ -124,17 +149,17 @@ def images():
         ('migrator','deployment/migration','deployment/migration/Dockerfile',['--build-arg','BACKEND_IMAGE='+tags['backend']]),
         ('postgres','deployment/postgres','deployment/postgres/Dockerfile',[])]:
         if key=='postgres' and os.environ.get('CI_TEST_POSTGRES_IMAGE'):continue
-        _,times[key]=run(['docker','build','-f',dockerfile,'-t',tags[key],*extra,context])
+        _,times[key]=run(['docker','build','-f',dockerfile,'-t',tags[key],*extra,context],stage='image_'+key)
     metadata={}
     for key,tag in tags.items():
-        p,_=run(['docker','image','inspect',tag]);item=json.loads(p.stdout)[0]
+        p,_=run(['docker','image','inspect',tag],stage='image_inspect_'+key);item=json.loads(p.stdout)[0]
         metadata[key]={'tag':tag,'id':item['Id'],'bytes':item['Size']}
     (OUT/'images.json').write_text(json.dumps(metadata))
     stages={}
     for key,context,file,target,extra in [('backend','backend','backend/Dockerfile','build',[]),('frontend','frontend','frontend/Dockerfile.production','build',[]),
         ('migrator','deployment/migration','deployment/migration/Dockerfile','compiler',['--build-arg','BACKEND_IMAGE='+tags['backend']])]:
         tag=prefix+':'+key+'-build-stage'
-        run(['docker','build','--target',target,'-f',file,'-t',tag,*extra,context]);stages['build_'+key]={'tag':tag,'scope':'build-only'}
+        run(['docker','build','--target',target,'-f',file,'-t',tag,*extra,context],stage='image_build_'+key);stages['build_'+key]={'tag':tag,'scope':'build-only'}
     (OUT/'build-stages.json').write_text(json.dumps(stages))
     write('images.json',{'images':metadata,'build_seconds':times,'published':False})
 
@@ -147,39 +172,39 @@ def audit(only_database=False):
 def package():
     # Explicit release payloads only; never raw logs, source, images or secrets.
     required=['backend.json','frontend.json','secrets.json','images.json','npm-audit.json','container-audit.json','audit-status.json','smoke.json']
-    if any(not (BUNDLE/n).is_file() for n in required):raise RuntimeError('Incomplete validation evidence')
+    if any(not (BUNDLE/n).is_file() for n in required):raise StageFailure('package_incomplete_validation_evidence')
     reports={n:json.loads((BUNDLE/n).read_text()) for n in required}
     if reports['audit-status.json'].get('status')!='PASS' or reports['container-audit.json'].get('complete') is not True:
-        raise RuntimeError('Incomplete, failed or blocked security audit prevents release assembly')
+        raise StageFailure('package_security_audit_not_passed')
     if reports['backend.json'].get('scope')!='full regression including PostgreSQL Testcontainers' or reports['backend.json'].get('tests',0)<441:
-        raise RuntimeError('Release assembly requires the full accepted backend regression gate')
+        raise StageFailure('package_full_regression_required')
     if reports['secrets.json'].get('findings') or any(v['severity'] in ('HIGH','CRITICAL') for v in reports['container-audit.json'].get('vulnerabilities',[])):
-        raise RuntimeError('Security findings block release assembly')
+        raise StageFailure('package_security_findings')
     if any(reports['npm-audit.json'].get('counts',{}).get(s,0) for s in ('high','critical')) or any(reports['backend.json'].get(k,0) for k in ('errors','failures','skipped')):
-        raise RuntimeError('Failed dependency/backend gate blocks release assembly')
+        raise StageFailure('package_dependency_or_backend_failed')
     version=os.environ.get('CI_RELEASE_VERSION','v0.13.0-rc')
-    if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?',version):raise ValueError('Invalid release version')
+    if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?',version):raise StageFailure('package_invalid_release_version')
     commit=os.environ.get('GITHUB_SHA','local-unpublished')
-    if commit!='local-unpublished' and not re.fullmatch(r'[a-f0-9]{40}',commit):raise ValueError('Invalid commit')
+    if commit!='local-unpublished' and not re.fullmatch(r'[a-f0-9]{40}',commit):raise StageFailure('package_invalid_commit')
     stem='stockflow-'+version+'-'+commit[:12]
     jar=ROOT/'backend/target/stockflow-0.0.1-SNAPSHOT.jar'
     with zipfile.ZipFile(jar) as archive:
         for name in archive.namelist():
             if name.startswith('BOOT-INF/classes/') and re.search(r'(?i)(?:\.pem|\.key|\.secret|\.credentials|\.pgpass|\.log)$|(?:^|/)\.env',name):
-                raise RuntimeError('Prohibited release JAR resource')
+                raise StageFailure('package_prohibited_jar_resource')
     jar_name=stem+'.jar';frontend_name=stem+'-frontend.tar.gz'
     shutil.copyfile(jar,BUNDLE/jar_name)
     with tarfile.open(BUNDLE/frontend_name,'w:gz') as archive:
         for file in sorted((ROOT/'frontend/dist').rglob('*')):
-            if file.is_symlink():raise RuntimeError('Symlink release input')
+            if file.is_symlink():raise StageFailure('package_symlink_input')
             if file.is_file():
-                if file.suffix not in ('.html','.js','.css','.svg','.png','.webp','.ico','.woff','.woff2'):raise RuntimeError('Unexpected frontend release resource')
+                if file.suffix not in ('.html','.js','.css','.svg','.png','.webp','.ico','.woff','.woff2'):raise StageFailure('package_unexpected_frontend_resource')
                 archive.add(file,arcname=str(file.relative_to(ROOT/'frontend/dist')),recursive=False)
     write('candidate.json',{'version':version,'commit':commit,'delivery':'validated Java JAR and static frontend; no publication or deployment',
         'phase136':'CONDITIONAL PASS; encryption/offline/host-loss/schedule gates unresolved','historical_secret_findings':'unresolved'})
     allowed=set(required+['candidate.json',jar_name,frontend_name])
-    if {p.name for p in BUNDLE.iterdir()}!=allowed:raise RuntimeError('Unexpected artifact path')
-    if sum(p.stat().st_size for p in BUNDLE.iterdir())>100*1024*1024:raise RuntimeError('Artifact size exceeds 100 MiB')
+    if {p.name for p in BUNDLE.iterdir()}!=allowed:raise StageFailure('package_unexpected_artifact_path')
+    if sum(p.stat().st_size for p in BUNDLE.iterdir())>100*1024*1024:raise StageFailure('package_artifact_size_limit')
     lines=[hashlib.sha256((BUNDLE/n).read_bytes()).hexdigest()+'  '+n for n in sorted(allowed)]
     (BUNDLE/'SHA256SUMS').write_text('\n'.join(lines)+'\n')
     print('Allowlisted checksummed release bundle prepared; nothing published or deployed')
@@ -187,14 +212,19 @@ def package():
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('stage',choices=['backend','frontend','secrets','images','audit','package']);parser.add_argument('--tests');parser.add_argument('--installed',action='store_true');parser.add_argument('--database-only',action='store_true');parser.add_argument('--history-repo',default=str(ROOT));args=parser.parse_args()
+    diagnostic=OUT/'diagnostics/pipeline.json';diagnostic.parent.mkdir(parents=True,exist_ok=True)
+    diagnostic.write_text(json.dumps({'status':'RUNNING','stage':args.stage})+'\n')
     try:
         if args.stage=='backend':backend(args.tests)
         elif args.stage=='frontend':frontend(args.installed)
         elif args.stage=='secrets':secrets_scan(args.history_repo)
         elif args.stage=='audit':audit(args.database_only)
         else:globals()[args.stage]()
+        diagnostic.write_text(json.dumps({'status':'PASS','stage':args.stage})+'\n')
         print(args.stage+': PASS')
     except Exception as error:
         reason=getattr(error,'safe_reason',type(error).__name__)
+        diagnostic=OUT/'diagnostics/pipeline.json';diagnostic.parent.mkdir(parents=True,exist_ok=True)
+        diagnostic.write_text(json.dumps({'status':'FAIL','stage':args.stage,'reason':reason})+'\n')
         detail='sanitized audit diagnostics are in the job summary' if hasattr(error,'safe_reason') else 'see private local logs'
         print(args.stage+': FAIL ('+reason+'); '+detail+'; no raw logs uploaded',file=sys.stderr);sys.exit(1)

@@ -42,8 +42,8 @@ MARKERS = {
     'jvm_options': r'Unrecognized VM option|Unrecognized option|Could not create the Java Virtual Machine',
     'memory_failure': r'OutOfMemoryError|Cannot allocate memory|Native memory allocation',
     'dns_failure': r'UnknownHostException|Could not resolve host|unable to resolve host',
-    'connection_failure': r'ConnectException|Connection refused|Connection timed out',
-    'tls_failure': r'SSLHandshakeException|PKIX path building failed|certificate verify failed',
+    'connection_failure': r'ConnectException|Connection refused|Connection timed out|Connection reset|Read timed out',
+    'tls_failure': r'SSLHandshakeException|PKIX path building failed|certificate verify failed|cannot verify.*certificate|Unable to locally verify|GnuTLS.*error',
     'repository_authentication': r'401 Unauthorized|403 Forbidden|status code: (?:401|403)|HTTP Status: (?:401|403)',
     'repository_rate_limit': r'429 Too Many Requests|status code: 429|HTTP Status: 429',
     'compilation_failure': r'COMPILATION ERROR|Compilation failure',
@@ -83,6 +83,8 @@ def startup(root):
     java = Path(java_home)/'bin'/('java.exe' if os.name == 'nt' else 'java') if java_home else None
     launcher = distribution/'bin'/('mvn.cmd' if os.name == 'nt' else 'mvn')
     return {'wrapper_exists': wrapper.is_file(), 'wrapper_executable': os.access(wrapper, os.X_OK),
+            'launcher_source': 'verified_ci_archive' if os.environ.get('CI_MAVEN_HOME') else 'wrapper',
+            'isolated_dependency_repository': bool(os.environ.get('CI_MAVEN_REPOSITORY')),
             'wrapper_sha256': hashlib.sha256(data).hexdigest(), 'wrapper_crlf_lines': data.count(b'\r\n'),
             'properties_exists': properties.is_file(), 'configured_maven': version[1] if version else None,
             'java_home_set': bool(java_home), 'java_home_executable_exists': java.is_file() if java else False,
@@ -110,7 +112,7 @@ def log_facts(data):
     facts = {'markers': [name for name, pattern in MARKERS.items() if re.search(pattern, text, re.I)],
              'phases_seen': [], 'exception_types': sorted({name for name in EXCEPTIONS if name in text}),
              'http_status_codes': sorted({int(x) for x in re.findall(
-                 r'(?:HTTP(?:/\d(?:\.\d)?)?\s+(?:Status:\s*)?|status code:\s*|error:\s*)([1-5]\d\d)\b', text, re.I)})[:20]}
+                 r'(?:HTTP(?:/\d(?:\.\d)?)?\s+(?:Status:\s*)?|status code:\s*|error[:\s]+|awaiting response[.\s]*)([1-5]\d\d)\b', text, re.I)})[:20]}
     for plugin, phase in [('resources', 'resources'), ('compiler', 'compile'),
                           ('testResources', 'test_resources'), ('testCompile', 'test_compile'),
                           ('surefire', 'test'), ('jar', 'package'), ('repackage', 'repackage')]:

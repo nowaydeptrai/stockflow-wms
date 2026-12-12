@@ -40,6 +40,9 @@ with tempfile.TemporaryDirectory(prefix='stockflow-ci-guards-') as directory:
                      ('windowless_tests_omitted',original.replace('python3 -m unittest discover -s deployment -p test_windowless_jobs.py','')),
                      ('documentation_links_omitted',original.replace('python3 ci/check-doc-links.py','')),
                      ('documentation_link_tests_omitted',original.replace('python3 -m unittest discover -s ci -p test_doc_links.py','')),
+                     ('maven_bootstrap_omitted',original.replace('python3 ci/maven_bootstrap.py install --diagnose-wrapper','')),
+                     ('maven_warm_verification_omitted',original.replace('python3 ci/maven_bootstrap.py warm','')),
+                     ('maven_unbounded_cache',original.replace('${{ runner.temp }}/stockflow-maven/archive','~/.m2')),
                      ('unbounded_timeout',original.replace('timeout-minutes:','unbounded:'))]:
         workflow.write_text(bad);require(name+'_refused',policy()!=0)
     workflow.write_text(original)

@@ -32,8 +32,27 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: ${{ vars.CI_ZERO_SPEND_CONFIRMED == 'true' && 'maven' || '' }}
-          cache-dependency-path: backend/pom.xml
+      - name: Read pinned Maven cache identity
+        id: maven_meta
+        run: python3 ci/maven_bootstrap.py prepare
+      - name: Restore verified Maven archive cache
+        timeout-minutes: 2
+        id: maven_archive
+        if: vars.CI_ZERO_SPEND_CONFIRMED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/cache/restore@a7833574556fa59680c1b7cb190c1735db73ebf0 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/stockflow-maven/archive
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.maven_meta.outputs.distribution_key }}
+      - name: Restore isolated Maven dependency cache
+        timeout-minutes: 2
+        id: maven_dependencies
+        if: vars.CI_ZERO_SPEND_CONFIRMED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/cache/restore@a7833574556fa59680c1b7cb190c1735db73ebf0 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/stockflow-maven/repository
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.maven_meta.outputs.dependency_key }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24.24.0'
@@ -54,11 +73,18 @@ jobs:
           python3 -m unittest discover -s ci -p test_audit_security.py
           python3 -m unittest discover -s ci -p test_frontend_toolchain.py
           python3 -m unittest discover -s ci -p test_backend_diagnostics.py
+          python3 -m unittest discover -s ci -p test_maven_bootstrap.py
           python3 -m unittest discover -s deployment -p test_operations_jobs.py
           python3 -m unittest discover -s deployment -p test_demo_ca.py
           python3 -m unittest discover -s deployment -p test_windowless_jobs.py
       - name: Redacted current and full reachable-history secret scan
         run: python3 ci/pipeline.py secrets
+      - name: Verify pinned Maven bootstrap and original download diagnostics
+        timeout-minutes: 10
+        run: python3 ci/maven_bootstrap.py install --diagnose-wrapper
+      - name: Verify warm Maven archive without downloading
+        timeout-minutes: 2
+        run: python3 ci/maven_bootstrap.py warm
       - name: Java 21 build and full PostgreSQL Testcontainers regression
         timeout-minutes: 20
         run: |
@@ -89,6 +115,9 @@ jobs:
         run: python3 ci/pipeline.py audit
       - name: Versioned release payloads and checksums
         run: python3 ci/pipeline.py package
+      - name: Bound optional Maven cache storage
+        id: maven_size
+        run: python3 ci/maven_bootstrap.py cache-size
       - name: Upload allowlisted bounded release bundle
         if: success() && vars.CI_ZERO_SPEND_CONFIRMED == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -105,3 +134,19 @@ jobs:
       - name: Sanitized verification counts
         if: always()
         run: python3 ci/summary.py
+      - name: Save verified Maven archive cache
+        timeout-minutes: 2
+        if: success() && vars.CI_ZERO_SPEND_CONFIRMED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.maven_archive.outputs.cache-hit != 'true' && steps.maven_size.outputs.distribution_cache_allowed == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@a7833574556fa59680c1b7cb190c1735db73ebf0 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/stockflow-maven/archive
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.maven_meta.outputs.distribution_key }}
+      - name: Save isolated Maven dependency cache
+        timeout-minutes: 2
+        if: success() && vars.CI_ZERO_SPEND_CONFIRMED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.maven_dependencies.outputs.cache-hit != 'true' && steps.maven_size.outputs.dependencies_cache_allowed == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@a7833574556fa59680c1b7cb190c1735db73ebf0 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/stockflow-maven/repository
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ steps.maven_meta.outputs.dependency_key }}

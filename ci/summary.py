@@ -5,6 +5,11 @@ from pathlib import Path
 
 folder=Path(__file__).resolve().parent.parent/'backend/logs/phase137/pipeline/bundle'
 summary={}
+for name in ('maven-bootstrap-configuration', 'maven-bootstrap-cold', 'maven-bootstrap-warm', 'maven-bootstrap', 'maven-cache-size', 'pipeline'):
+    path=folder.parent/'diagnostics'/(name+'.json')
+    if path.is_file():
+        try:summary[name]=json.loads(path.read_text(encoding='utf-8'))
+        except (ValueError,OSError):summary[name]={'status':'unavailable','reason':'invalid_diagnostics'}
 diagnostics=folder.parent/'diagnostics/backend.json'
 if diagnostics.is_file():
     try:summary['backend-diagnostics']=json.loads(diagnostics.read_text(encoding='utf-8'))
